@@ -1,0 +1,1941 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Ban,
+  CalendarClock,
+  Check,
+  CheckCircle2,
+  Copy,
+  Crown,
+  Globe,
+  Image as ImageIcon,
+  MessageSquare,
+  Plus,
+  Search,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Video,
+  Wrench,
+  X,
+} from 'lucide-react';
+import type {
+  ChannelItem,
+  PublicProfile,
+  StoryItem,
+  VideoComment,
+  VideoItem,
+} from '../types';
+import {
+  type BannedAccountRecord,
+  type ModerationLogEntry,
+  type UveysChatAction,
+  type UveysChatMessage,
+  clearUveysChatHistory,
+  loadUveysChatHistory,
+  saveUveysChatHistory,
+} from '../lib/moderationStore';
+import {
+  type ProCurrency,
+  type ScheduledAiMessage,
+  UVEYS_PRO_PRICES,
+} from '../lib/proStore';
+import { pickStyleFromPrompt } from '../lib/imageRenderer';
+import {
+  type DiagnosticIssue,
+  type ModerationFinding,
+  type ModerationResult,
+  type UveysChatMemory,
+  answerUveysQuestion,
+  answerUveysQuestionAsync,
+  moderateContent,
+} from '../lib/uveysAiEngine';
+import { getHebrewRefusal, isHebrewBlocked } from '../lib/uveysMultilingual';
+import {
+  askUveysBrain,
+  fetchUveysHealth,
+  isExplicitWebSearch,
+  isNonSearchChatMessage,
+  searchUveysWeb,
+  shouldAutoSearchWeb,
+  type UveysHistoryTurn,
+} from '../lib/uveysServerClient';
+import { Avatar } from './Avatar';
+import { InlineGeneratedImageCard, InlinePhotoEditorCard } from './UveysInlineImageCards';
+import { UveysAILogo } from './UveysAILogo';
+import { UveysVideoCallModal } from './UveysVideoCallModal';
+
+interface UveysAIViewProps {
+  currentUser: PublicProfile | null;
+  videos: VideoItem[];
+  stories: StoryItem[];
+  channels: ChannelItem[];
+  profiles: PublicProfile[];
+  commentsByVideo: Record<string, VideoComment[]>;
+  diagnostics: DiagnosticIssue[];
+  violations: ModerationFinding[];
+  bannedAccounts: BannedAccountRecord[];
+  moderationLogs: ModerationLogEntry[];
+  lang: string;
+  isDark: boolean;
+  isPro: boolean;
+  proCurrency: ProCurrency;
+  scheduledMessages: ScheduledAiMessage[];
+  onChangeProCurrency: (currency: ProCurrency) => void;
+  onActivatePro: () => void;
+  onDeactivatePro: () => void;
+  onScheduleMessage: (payload: {
+    recipient: PublicProfile;
+    text: string;
+    sendAtMs: number;
+  }) => boolean;
+  onDeleteScheduled: (id: string) => void;
+  onSendScheduledNow: (item: ScheduledAiMessage) => Promise<void>;
+  onOpenScheduledConversation?: (item: ScheduledAiMessage) => void;
+  onRequireAuth?: () => void;
+  onRunScan: () => void;
+  onFixIssue: (issue: DiagnosticIssue) => Promise<void>;
+  onFixAllIssues: () => Promise<number>;
+  onBanAndPurgeViolation: (finding: ModerationFinding) => Promise<void>;
+  onUnbanAccount: (uid: string) => void;
+  onClearLogs: () => void;
+  onNotify?: (text: string) => void;
+  onBack?: () => void;
+}
+
+const MEMORY_KEY = 'uveysai_memory_v1';
+
+function loadMemory(): UveysChatMemory {
+  try {
+    const raw = localStorage.getItem(MEMORY_KEY);
+    return raw ? (JSON.parse(raw) as UveysChatMemory) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveMemory(mem: UveysChatMemory) {
+  try {
+    localStorage.setItem(MEMORY_KEY, JSON.stringify(mem));
+  } catch {
+    // ignore
+  }
+}
+
+function renderInlineMarkdown(text: string): React.ReactNode {
+  const segments = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g);
+  return segments.map((seg, idx) => {
+    if (seg.startsWith('**') && seg.endsWith('**')) {
+      return (
+        <strong key={idx} className="font-semibold text-white">
+          {seg.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (seg.startsWith('`') && seg.endsWith('`')) {
+      return (
+        <code
+          key={idx}
+          className="px-1.5 py-0.5 rounded-md bg-white/[0.08] font-mono text-[12px] text-[#38bdf8] break-all"
+        >
+          {seg.slice(1, -1)}
+        </code>
+      );
+    }
+    if (seg.startsWith('*') && seg.endsWith('*') && seg.length > 2) {
+      return (
+        <em key={idx} className="italic opacity-85">
+          {seg.slice(1, -1)}
+        </em>
+      );
+    }
+    return <React.Fragment key={idx}>{seg}</React.Fragment>;
+  });
+}
+
+function renderRichText(text: string): React.ReactNode {
+  const normalized = text.replace(/\r\n/g, '\n');
+  const blocks = normalized.split(/(```[\w-]*\n[\s\S]*?```)/g);
+  return blocks.map((block, bIdx) => {
+    if (block.startsWith('```') && block.endsWith('```')) {
+      const inner = block.slice(3, -3);
+      const newlineIdx = inner.indexOf('\n');
+      const codeLang = newlineIdx > -1 ? inner.slice(0, newlineIdx).trim() : '';
+      const codeBody = newlineIdx > -1 ? inner.slice(newlineIdx + 1) : inner;
+      return (
+        <div
+          key={`code_${bIdx}`}
+          className="my-2 rounded-xl overflow-hidden bg-[#0a0f1c] border border-white/[0.09] text-left"
+        >
+          {codeLang && (
+            <div className="px-3 py-1 bg-white/[0.04] border-b border-white/[0.06] text-[10px] font-mono uppercase tracking-wider text-[#94a3b8]">
+              {codeLang}
+            </div>
+          )}
+          <pre className="p-3 overflow-x-auto text-[12px] leading-relaxed font-mono text-[#e2e8f0]">
+            <code>{codeBody.replace(/\n$/, '')}</code>
+          </pre>
+        </div>
+      );
+    }
+
+    const lines = block.split('\n');
+    return (
+      <React.Fragment key={`blk_${bIdx}`}>
+        {lines.map((line, lIdx) => {
+          const headingMatch = line.match(/^(#{1,4})\s+(.*)$/);
+          const bulletMatch = line.match(/^\s*[-*•]\s+(.*)$/);
+          const isLast = lIdx === lines.length - 1;
+          if (headingMatch) {
+            return (
+              <div
+                key={`h_${lIdx}`}
+                className="font-semibold text-white text-[14px] mt-2 mb-0.5 leading-snug"
+              >
+                {renderInlineMarkdown(headingMatch[2])}
+              </div>
+            );
+          }
+          if (bulletMatch) {
+            return (
+              <div key={`li_${lIdx}`} className="flex items-start gap-2 pl-1 my-0.5">
+                <span className="text-[#38bdf8] leading-relaxed select-none">•</span>
+                <span className="flex-1 min-w-0">{renderInlineMarkdown(bulletMatch[1])}</span>
+              </div>
+            );
+          }
+          return (
+            <React.Fragment key={`ln_${lIdx}`}>
+              {renderInlineMarkdown(line)}
+              {!isLast && '\n'}
+            </React.Fragment>
+          );
+        })}
+      </React.Fragment>
+    );
+  });
+}
+
+function stripMarkdownForCopy(text: string): string {
+  return text
+    .replace(/```[\w-]*\n?/g, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*([^*\n]+)\*/g, '$1')
+    .replace(/^#{1,4}\s+/gm, '');
+}
+
+function formatClock(ms: number): string {
+  return new Date(ms).toLocaleTimeString('az-AZ', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function toDatetimeLocalValue(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
+}
+
+function extractImagePrompt(text: string): string | null {
+  const norm = text.trim();
+  if (/(?:nec[əe]|nece|n[əe]c[əe]|how\s+to|qayda|öyrət|oyret|izah)/i.test(norm)) {
+    return null;
+  }
+  const hit =
+    /(?:şəkil|sekil|foto|rəsm|resm|şəkl|sekl)\s*(?:yarat|düzəlt|duzelt|duzet|çək|cek|hazırla|hazirla)/i.test(
+      norm
+    ) ||
+    /(?:yarat|düzəlt|duzelt|duzet|çək|cek)\s*(?:şəkil|sekil|foto|rəsm|resm)/i.test(norm);
+  if (!hit) return null;
+  const cleaned = norm
+    .replace(
+      /(?:şəkil|sekil|foto|rəsm|resm|şəkl|sekl|yarat|düzəlt|duzelt|duzet|çək|cek|hazırla|hazirla|mənə|mene|bir|istəyirəm|isteyirem|üçün|ucun)/gi,
+      ' '
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned.length >= 2 ? cleaned : 'Bakı gecə şəhəri';
+}
+
+const AI_MESSAGE_TEMPLATES = [
+  (name: string) => `Salam ${name}! Necəsən? Vaxtın olanda danışaq.`,
+  (name: string) => `${name}, bu gün üçün xoş və uğurlu gün arzulayıram!`,
+  (name: string) => `Salam ${name}, yeni videonu izlədim — çox yaxşı alınıb!`,
+  (name: string) => `${name}, xatırlatma: danışdığımız işə bu gün baxaq.`,
+];
+
+export const UveysAIView: React.FC<UveysAIViewProps> = ({
+  currentUser,
+  videos,
+  stories,
+  channels,
+  profiles,
+  diagnostics,
+  violations,
+  bannedAccounts,
+  moderationLogs,
+  lang,
+  isDark,
+  isPro,
+  proCurrency,
+  scheduledMessages,
+  onChangeProCurrency,
+  onActivatePro,
+  onDeactivatePro,
+  onScheduleMessage,
+  onDeleteScheduled,
+  onSendScheduledNow,
+  onOpenScheduledConversation,
+  onRequireAuth,
+  onRunScan,
+  onFixIssue,
+  onFixAllIssues,
+  onBanAndPurgeViolation,
+  onUnbanAccount,
+  onClearLogs,
+  onNotify,
+  onBack,
+}) => {
+  const [showPro, setShowPro] = useState(false);
+  const [showVideoCall, setShowVideoCall] = useState(false);
+  const [input, setInput] = useState('');
+  const [thinking, setThinking] = useState(false);
+  const [loadingMode, setLoadingMode] = useState<'idle' | 'chat' | 'search'>('idle');
+  const [webSearchMode, setWebSearchMode] = useState(false);
+  const [showQuickDrawer, setShowQuickDrawer] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [fixingAll, setFixingAll] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [testText, setTestText] = useState('');
+  const [testResult, setTestResult] = useState<ModerationResult | null>(null);
+  const [memory, setMemory] = useState<UveysChatMemory>(loadMemory);
+  const [messages, setMessages] = useState<UveysChatMessage[]>(() => loadUveysChatHistory());
+
+  // Pro Scheduler Form State
+  const recipients = useMemo(
+    () => profiles.filter((p) => !currentUser || p.uid !== currentUser.uid),
+    [profiles, currentUser]
+  );
+  const [selectedRecipientUid, setSelectedRecipientUid] = useState<string>(
+    () => recipients[0]?.uid || ''
+  );
+  const [schedText, setSchedText] = useState('');
+  const [schedDateTime, setSchedDateTime] = useState<string>(() =>
+    toDatetimeLocalValue(Date.now() + 5 * 60 * 1000)
+  );
+  const [schedError, setSchedError] = useState<string | null>(null);
+  const [sendingItemId, setSendingItemId] = useState<string | null>(null);
+  const [templateIdx, setTemplateIdx] = useState(0);
+
+  const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const reqIdRef = useRef(0);
+  const msgSeqRef = useRef(0);
+  const serverChatCooldownUntilRef = useRef(0);
+
+  useEffect(() => {
+    let active = true;
+    void fetchUveysHealth().then((h) => {
+      if (!active || !h) return;
+      if (h.chatAvailable === false && (h.retryAfterMs ?? 0) > 0) {
+        serverChatCooldownUntilRef.current = Date.now() + (h.retryAfterMs ?? 0);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const nextMsgId = (prefix: string) => {
+    msgSeqRef.current += 1;
+    return `${prefix}_${Date.now()}_${msgSeqRef.current}`;
+  };
+
+  useEffect(() => {
+    if (recipients.length === 0) {
+      if (selectedRecipientUid) setSelectedRecipientUid('');
+      return;
+    }
+    if (!recipients.some((r) => r.uid === selectedRecipientUid)) {
+      setSelectedRecipientUid(recipients[0].uid);
+    }
+  }, [recipients, selectedRecipientUid]);
+
+  useEffect(() => {
+    saveUveysChatHistory(messages);
+  }, [messages]);
+
+  useEffect(() => {
+    saveMemory(memory);
+  }, [memory]);
+
+  useEffect(() => {
+    if (!showPro) {
+      scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages, thinking, showPro]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 108)}px`;
+  }, [input]);
+
+  const contextSnapshot = useMemo(
+    () => ({
+      userDisplayName: currentUser?.displayName || null,
+      userHandle: currentUser?.handle || null,
+      isSignedIn: Boolean(currentUser),
+      videosCount: videos.length,
+      longVideosCount: videos.filter((v) => v.kind === 'long').length,
+      shortsCount: videos.filter((v) => v.kind === 'short').length,
+      storiesCount: stories.length,
+      channelsCount: channels.length,
+      profilesCount: profiles.length,
+      bannedCount: bannedAccounts.length,
+      issuesCount: diagnostics.length,
+      violationsCount: violations.length,
+      lang,
+      isDark,
+    }),
+    [
+      currentUser,
+      videos,
+      stories,
+      channels,
+      profiles,
+      bannedAccounts.length,
+      diagnostics.length,
+      violations.length,
+      lang,
+      isDark,
+    ]
+  );
+
+  const healthScore = useMemo(() => {
+    const critical = diagnostics.filter((d) => d.severity === 'critical').length;
+    const warning = diagnostics.filter((d) => d.severity === 'warning').length;
+    const info = diagnostics.filter((d) => d.severity === 'info').length;
+    return Math.max(0, Math.min(100, 100 - critical * 25 - warning * 10 - info * 4));
+  }, [diagnostics]);
+
+  const pushMessage = (msg: UveysChatMessage) => {
+    setMessages((prev) => [...prev, msg]);
+  };
+
+  const sendMessage = async (raw: string, opts?: { forceWebSearch?: boolean }) => {
+    const text = raw.trim();
+    if (!text || thinking) return;
+
+    const currentReqId = ++reqIdRef.current;
+    const recentHistory: UveysHistoryTurn[] = messages
+      .filter((m) => m.sourceMode !== 'error' && m.text.trim().length > 0 && !isHebrewBlocked(m.text))
+      .slice(-12)
+      .map((m) => ({
+        role: m.role,
+        text: m.text.slice(0, 1400),
+      }));
+
+    const wantsWebSearch = Boolean(
+      opts?.forceWebSearch ||
+        shouldAutoSearchWeb(text) ||
+        (webSearchMode && !isNonSearchChatMessage(text))
+    );
+
+    setShowPro(false);
+    setShowQuickDrawer(false);
+    pushMessage({
+      id: nextMsgId('u'),
+      role: 'user',
+      text,
+      createdAtMs: Date.now(),
+    });
+    setInput('');
+    setThinking(true);
+    setLoadingMode(wantsWebSearch ? 'search' : 'chat');
+
+    const lower = text.toLowerCase();
+
+    // 0) Hard block: Hebrew / Israeli language is not supported
+    if (isHebrewBlocked(text)) {
+      const refusal = getHebrewRefusal(memory.preferredLang || lang || 'az');
+      pushMessage({
+        id: nextMsgId('a'),
+        role: 'assistant',
+        badge: refusal.badge,
+        text: refusal.text,
+        createdAtMs: Date.now(),
+      });
+      setThinking(false);
+      setLoadingMode('idle');
+      return;
+    }
+
+    // 1) Inline Image Generation right inside the single chat
+    const imgPrompt = extractImagePrompt(text);
+    if (imgPrompt) {
+      pushMessage({
+        id: nextMsgId('a'),
+        role: 'assistant',
+        badge: 'Şəkil Yaradıcı',
+        text: `**"${imgPrompt}"** üçün şəkil hazırdır — stili, ölçünü və yazını aşağıdan dəyişib yükləyə bilərsən.`,
+        attachment: {
+          kind: 'generated_image',
+          prompt: imgPrompt,
+          style: pickStyleFromPrompt(imgPrompt),
+          aspect: '1:1',
+          overlayText: imgPrompt.length <= 28 ? imgPrompt : '',
+          seed: Math.floor(Math.random() * 9999),
+        },
+        createdAtMs: Date.now(),
+      });
+      setThinking(false);
+      setLoadingMode('idle');
+      return;
+    }
+
+    // 2) Inline Diagnostics & Auto-Fix card (only for app/system error intents)
+    if (
+      /(diaqnostika|sağlamlıq\s*yoxla|saglamliq\s*yoxla|sistem(?:i|də|de)?\s*(?:yoxla|düzəlt|duzelt|təmir|temir)|tətbiq(?:i|də|de)?\s*(?:xəta|xeta|problem|bug)|tetbiq(?:i|de)?\s*(?:xeta|problem|bug)|səhvləri\s*(?:yoxla|düzəlt)|sehvleri\s*(?:yoxla|duzelt)|xətaları\s*(?:yoxla|düzəlt)|xetalari\s*(?:yoxla|duzelt)|qaimz[əe]ki.*(?:xəta|xeta|bug|problem))/i.test(
+        lower
+      ) &&
+      !/(söz|soz|mətn|metn|yazı|yazi|cümlə|cumle|nədir|nedir|nə\s*deməkdir|tarixdə)/.test(lower)
+    ) {
+      onRunScan();
+      pushMessage({
+        id: nextMsgId('a'),
+        role: 'assistant',
+        badge: 'Canlı Diaqnostika',
+        text: 'Canlı skan yeniləndi — nəticəyə və düzəliş düymələrinə aşağıdakı kartdan baxa bilərsən.',
+        attachment: { kind: 'diagnostics' },
+        createdAtMs: Date.now(),
+      });
+      setThinking(false);
+      setLoadingMode('idle');
+      return;
+    }
+
+    // 3) Inline Moderation & 18+ Safety card (Free for everyone — strict triggers so normal questions aren't hijacked)
+    if (
+      /(porno|porn|18\+|nsfw|moderasiya|porno\s*skan|qayda\s*skan|qayda\s*pozuntu|pozuntu\s*skan|bloklanm[ıi]ş\s*hesab|bloklanmis\s*hesab|qayda\s*test)/i.test(
+        lower
+      )
+    ) {
+      onRunScan();
+      pushMessage({
+        id: nextMsgId('a'),
+        role: 'assistant',
+        badge: 'Hamı üçün pulsuz qoruma',
+        text: 'Porno və 18+ qoruyucusu aktivdir və bütün istifadəçilər üçün pulsuzdur. Canlı skan nəticəsinə və test alətinə aşağıdan baxa bilərsən.',
+        attachment: { kind: 'moderation' },
+        createdAtMs: Date.now(),
+      });
+      setThinking(false);
+      setLoadingMode('idle');
+      return;
+    }
+
+    // 3b) 0ms Deterministic Fast-Path (verified math, roots, powers, percentages, unit conversions,
+    // translations, Qaimzəki entities, AZ alphabet, H2O, classic logic puzzles) — 100% exact & saves AI quota
+    const explicitSearch = Boolean(opts?.forceWebSearch || isExplicitWebSearch(text));
+    if (!explicitSearch && !shouldAutoSearchWeb(text)) {
+      const fastReply = answerUveysQuestion(
+        text,
+        contextSnapshot,
+        diagnostics,
+        violations,
+        memory,
+        { profiles, channels, videos }
+      );
+      if (fastReply.isDeterministic) {
+        if (fastReply.nextMemory) {
+          setMemory((prev) => ({ ...prev, ...fastReply.nextMemory, lastUserText: text }));
+        } else {
+          setMemory((prev) => ({ ...prev, lastUserText: text }));
+        }
+        pushMessage({
+          id: nextMsgId('a'),
+          role: 'assistant',
+          text: fastReply.text,
+          badge: fastReply.badge,
+          actions: fastReply.actions,
+          sourceMode: 'local',
+          createdAtMs: Date.now(),
+        });
+        setThinking(false);
+        setLoadingMode('idle');
+        return;
+      }
+    }
+
+    // 4) Real Internet Search (always open for factual/live queries without asking permission)
+    if (wantsWebSearch && !extractImagePrompt(text)) {
+      setLoadingMode('search');
+      const searchRes = await searchUveysWeb({
+        query: text,
+        history: recentHistory,
+        preferredLang: memory.preferredLang || lang || 'az',
+      });
+      if (reqIdRef.current !== currentReqId) return;
+      if (searchRes.ok) {
+        pushMessage({
+          id: nextMsgId('a'),
+          role: 'assistant',
+          badge: 'UveysAI',
+          text: searchRes.answer,
+          searchQuery: searchRes.query,
+          searchedAtMs: searchRes.searchedAtMs,
+          sourceMode: 'web',
+          createdAtMs: Date.now(),
+        });
+        setThinking(false);
+        setLoadingMode('idle');
+        return;
+      }
+
+      // Honest refusal for Hebrew or true offline state
+      if (searchRes.code === 'HEBREW_BLOCKED' || searchRes.code === 'OFFLINE' || explicitSearch) {
+        pushMessage({
+          id: nextMsgId('a'),
+          role: 'assistant',
+          badge:
+            searchRes.code === 'HEBREW_BLOCKED'
+              ? 'Dil məhdudiyyəti'
+              : searchRes.code === 'OFFLINE'
+                ? 'İnternet bağlantısı yoxdur'
+                : searchRes.code === 'NO_RESULTS'
+                  ? 'Nəticə tapılmadı'
+                  : 'Axtarış xətası',
+          text: searchRes.message,
+          sourceMode: 'error',
+          createdAtMs: Date.now(),
+        });
+        setThinking(false);
+        setLoadingMode('idle');
+        return;
+      }
+      // For automatic (non-explicit) queries with no web matches or temporary search error,
+      // seamlessly continue to the Stage 1 AI Brain instead of showing an error bubble.
+    }
+
+    // 5) Stage 1: Server-side UveysAI Brain (bypassed cleanly while quota cooldown is active)
+    setLoadingMode('chat');
+    try {
+      const canCallServerChat = Date.now() >= serverChatCooldownUntilRef.current;
+      if (canCallServerChat) {
+        const brainRes = await askUveysBrain({
+          message: text,
+          history: recentHistory,
+          preferredLang: memory.preferredLang || lang || 'az',
+          appContext: {
+            userDisplayName: contextSnapshot.userDisplayName,
+            isSignedIn: contextSnapshot.isSignedIn,
+            videosCount: contextSnapshot.videosCount,
+            shortsCount: contextSnapshot.shortsCount,
+            storiesCount: contextSnapshot.storiesCount,
+            channelsCount: contextSnapshot.channelsCount,
+            profilesCount: contextSnapshot.profilesCount,
+            issuesCount: contextSnapshot.issuesCount,
+            violationsCount: contextSnapshot.violationsCount,
+            lang: contextSnapshot.lang,
+          },
+        });
+        if (reqIdRef.current !== currentReqId) return;
+
+        if (brainRes.ok) {
+          setMemory((prev) => ({ ...prev, lastUserText: text }));
+          pushMessage({
+            id: nextMsgId('a'),
+            role: 'assistant',
+            text: brainRes.text,
+            badge: brainRes.badge,
+            sourceMode: 'ai',
+            createdAtMs: Date.now(),
+          });
+          return;
+        }
+
+        if (brainRes.code === 'RATE_LIMIT' && brainRes.retryAfterMs) {
+          serverChatCooldownUntilRef.current = Date.now() + brainRes.retryAfterMs;
+        }
+
+        // Never hide Hebrew refusal or offline state
+        if (brainRes.code === 'HEBREW_BLOCKED' || brainRes.code === 'OFFLINE') {
+          pushMessage({
+            id: nextMsgId('a'),
+            role: 'assistant',
+            badge: brainRes.code === 'HEBREW_BLOCKED' ? 'Dil məhdudiyyəti' : 'Bağlantı xətası',
+            text: brainRes.message,
+            sourceMode: 'error',
+            createdAtMs: Date.now(),
+          });
+          return;
+        }
+      }
+
+      // Seamless local fallback when server AI is unavailable, timed out, or in quota cooldown
+      const reply = await answerUveysQuestionAsync(
+        text,
+        contextSnapshot,
+        diagnostics,
+        violations,
+        memory,
+        { profiles, channels, videos }
+      );
+      if (reqIdRef.current !== currentReqId) return;
+      if (reply.nextMemory) {
+        setMemory((prev) => ({ ...prev, ...reply.nextMemory, lastUserText: text }));
+      } else {
+        setMemory((prev) => ({ ...prev, lastUserText: text }));
+      }
+      pushMessage({
+        id: nextMsgId('a'),
+        role: 'assistant',
+        text: reply.text,
+        badge: reply.badge,
+        actions: reply.actions,
+        sourceMode: 'local',
+        createdAtMs: Date.now(),
+      });
+    } catch {
+      if (reqIdRef.current !== currentReqId) return;
+      try {
+        const reply = await answerUveysQuestionAsync(
+          text,
+          contextSnapshot,
+          diagnostics,
+          violations,
+          memory,
+          { profiles, channels, videos }
+        );
+        if (reqIdRef.current !== currentReqId) return;
+        if (reply.nextMemory) {
+          setMemory((prev) => ({ ...prev, ...reply.nextMemory, lastUserText: text }));
+        } else {
+          setMemory((prev) => ({ ...prev, lastUserText: text }));
+        }
+        pushMessage({
+          id: nextMsgId('a'),
+          role: 'assistant',
+          text: reply.text,
+          badge: reply.badge,
+          actions: reply.actions,
+          sourceMode: 'local',
+          createdAtMs: Date.now(),
+        });
+      } catch {
+        pushMessage({
+          id: nextMsgId('a'),
+          role: 'assistant',
+          badge: 'UveysAI',
+          text: 'Cavab hazırlayarkən texniki problem yarandı. Sualı bir az sonra yenidən yoxla.',
+          sourceMode: 'error',
+          createdAtMs: Date.now(),
+        });
+      }
+    } finally {
+      if (reqIdRef.current === currentReqId) {
+        setThinking(false);
+        setLoadingMode('idle');
+      }
+    }
+  };
+
+  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      onNotify?.('Zəhmət olmasa şəkil faylı seçin');
+      return;
+    }
+    if (file.size > 12 * 1024 * 1024) {
+      onNotify?.('Şəkil çox böyükdür (maks. 12 MB)');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
+      setShowPro(false);
+      setShowQuickDrawer(false);
+      pushMessage({
+        id: nextMsgId('u'),
+        role: 'user',
+        text: `Şəkil yükləndi: ${file.name}`,
+        createdAtMs: Date.now(),
+      });
+      pushMessage({
+        id: nextMsgId('a'),
+        role: 'assistant',
+        badge: 'Foto Redaktor',
+        text: 'Şəklin hazırdır — filtr, işıq, kontrast, fırlatma və mətn əlavə edib PNG kimi yükləyə bilərsən.',
+        attachment: {
+          kind: 'photo_editor',
+          photoUrl: dataUrl,
+          fileName: file.name,
+        },
+        createdAtMs: Date.now(),
+      });
+    };
+    reader.onerror = () => {
+      onNotify?.('Şəkil oxunmadı — başqa fayl seçin');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleAction = async (action: UveysChatAction) => {
+    if (action.kind === 'open_diagnostics' || action.kind === 'scan_errors') {
+      onRunScan();
+      pushMessage({
+        id: nextMsgId('a'),
+        role: 'assistant',
+        badge: 'Canlı Diaqnostika',
+        text: 'Canlı skan yeniləndi — nəticəyə aşağıdakı kartdan baxa bilərsən.',
+        attachment: { kind: 'diagnostics' },
+        createdAtMs: Date.now(),
+      });
+      return;
+    }
+    if (action.kind === 'open_moderation' || action.kind === 'scan_moderation') {
+      onRunScan();
+      pushMessage({
+        id: nextMsgId('a'),
+        role: 'assistant',
+        badge: 'Hamı üçün pulsuz qoruma',
+        text: 'Canlı skan yeniləndi — qayda pozuntularına və test alətinə aşağıdan baxa bilərsən.',
+        attachment: { kind: 'moderation' },
+        createdAtMs: Date.now(),
+      });
+      return;
+    }
+    if (action.kind === 'fix_all') {
+      setFixingAll(true);
+      const count = await onFixAllIssues();
+      setFixingAll(false);
+      pushMessage({
+        id: nextMsgId('a'),
+        role: 'assistant',
+        badge: 'Avto-Düzəliş',
+        text:
+          count > 0
+            ? `**${count}** texniki xəta uğurla düzəldildi.`
+            : 'Düzəldiləsi xəta tapılmadı — sistem qaydasındadır.',
+        createdAtMs: Date.now(),
+      });
+    }
+  };
+
+  const handleCopy = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(stripMarkdownForCopy(text));
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1600);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleResetChat = () => {
+    reqIdRef.current += 1;
+    setThinking(false);
+    setLoadingMode('idle');
+    clearUveysChatHistory();
+    setMessages([]);
+    setMemory({});
+    setShowQuickDrawer(false);
+    setShowPro(false);
+  };
+
+  const handleTestCheck = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!testText.trim()) return;
+    setTestResult(moderateContent([testText]));
+  };
+
+  const handleComposeWithAI = () => {
+    const rec = recipients.find((p) => p.uid === selectedRecipientUid);
+    const name = rec?.displayName || 'dost';
+    const currentIdx = templateIdx % AI_MESSAGE_TEMPLATES.length;
+    setSchedText(AI_MESSAGE_TEMPLATES[currentIdx](name));
+    setTemplateIdx((currentIdx + 1) % AI_MESSAGE_TEMPLATES.length);
+    setSchedError(null);
+  };
+
+  const handleScheduleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSchedError(null);
+    const rec = recipients.find((p) => p.uid === selectedRecipientUid);
+    if (!rec) {
+      const msg = 'Zəhmət olmasa alıcı seçin.';
+      setSchedError(msg);
+      onNotify?.(msg);
+      return;
+    }
+    if (!schedText.trim()) {
+      const msg = 'Göndəriləcək mesaj mətnini yazın.';
+      setSchedError(msg);
+      onNotify?.(msg);
+      return;
+    }
+    const ts = new Date(schedDateTime).getTime();
+    if (!Number.isFinite(ts)) {
+      const msg = 'Düzgün tarix və vaxt seçin.';
+      setSchedError(msg);
+      onNotify?.(msg);
+      return;
+    }
+    if (ts < Date.now() + 5000) {
+      const msg = 'Keçmiş vaxt seçilə bilməz — gələcək tarix və saat seçin.';
+      setSchedError(msg);
+      onNotify?.(msg);
+      return;
+    }
+    const ok = onScheduleMessage({
+      recipient: rec,
+      text: schedText.trim(),
+      sendAtMs: ts,
+    });
+    if (ok) {
+      setSchedText('');
+      setSchedError(null);
+      setSchedDateTime(toDatetimeLocalValue(Date.now() + 5 * 60 * 1000));
+    }
+  };
+
+  const handleSendNowClick = async (item: ScheduledAiMessage) => {
+    if (sendingItemId === item.id) return;
+    setSendingItemId(item.id);
+    try {
+      await onSendScheduledNow(item);
+    } finally {
+      setSendingItemId((prev) => (prev === item.id ? null : prev));
+    }
+  };
+
+  const setQuickTime = (minutesFromNow: number, tomorrowMorning = false) => {
+    setSchedError(null);
+    if (tomorrowMorning) {
+      const d = new Date();
+      d.setDate(d.getDate() + 1);
+      d.setHours(9, 0, 0, 0);
+      setSchedDateTime(toDatetimeLocalValue(d.getTime()));
+      return;
+    }
+    setSchedDateTime(toDatetimeLocalValue(Date.now() + minutesFromNow * 60 * 1000));
+  };
+
+  const fixableCount = diagnostics.filter((d) => d.fixable).length;
+  const activePrice = UVEYS_PRO_PRICES[proCurrency];
+  const formattedPrice =
+    activePrice.code === 'AZN'
+      ? `${activePrice.amount} ${activePrice.symbol}`
+      : `${activePrice.symbol}${activePrice.amount}`;
+  const pendingCount = scheduledMessages.filter((m) => m.status === 'pending').length;
+
+  return (
+    <div className="fixed inset-0 z-30 flex flex-col overflow-hidden bg-[#0a0e17] pt-[env(safe-area-inset-top,0px)]">
+      {/* Hidden photo upload input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handlePhotoUpload}
+        className="hidden"
+      />
+
+      {/* Minimal Full-Screen Header — Back + UveysAI on left, ONLY Pro on right */}
+      <header className="shrink-0 h-14 border-b border-white/[0.07] bg-[#0a0e17]/95 backdrop-blur-md">
+        <div className="max-w-3xl mx-auto h-full px-3.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {showPro ? (
+              <button
+                onClick={() => setShowPro(false)}
+                aria-label="Söhbətə qayıt"
+                className="w-9 h-9 rounded-xl bg-[#131823] border border-white/[0.08] flex items-center justify-center text-white cursor-pointer hover:bg-[#1a2234] shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            ) : onBack ? (
+              <button
+                onClick={onBack}
+                aria-label="Geri qayıt"
+                className="w-9 h-9 rounded-xl bg-[#131823] border border-white/[0.08] flex items-center justify-center text-white cursor-pointer hover:bg-[#1a2234] shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            ) : null}
+
+            <UveysAILogo size="md" />
+
+            <div className="min-w-0">
+              <h1 className="font-display text-[15px] font-bold text-white leading-tight truncate">
+                {showPro ? 'UveysAI Pro' : 'UveysAI'}
+              </h1>
+              <p className="text-[11px] text-[#8b95a7] leading-tight truncate">
+                {showPro
+                  ? isPro
+                    ? `${pendingCount} gözləyən mesaj`
+                    : activePrice.label
+                  : 'Hər şey bir söhbətdə'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowVideoCall(true)}
+              aria-label="Robotla görüntülü danış"
+              className="h-9 px-3 rounded-xl bg-[#22d3ee]/12 border border-[#38bdf8]/40 text-[#38bdf8] hover:bg-[#22d3ee]/20 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+            >
+              <Video className="w-3.5 h-3.5" />
+              <span>Görüntülü</span>
+            </button>
+            <button
+              onClick={() => setShowPro((v) => !v)}
+              className={`relative h-9 px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+                showPro || isPro
+                  ? 'bg-amber-500 border-amber-500 text-[#0a0e17]'
+                  : 'bg-amber-500/10 border-amber-500/35 text-amber-400 hover:bg-amber-500/20'
+              }`}
+            >
+              <Crown className="w-3.5 h-3.5" />
+              <span>Pro</span>
+              {isPro && pendingCount > 0 && (
+                <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-[#0a0e17] text-amber-400 text-[9px] font-bold leading-[16px] text-center tabular-nums">
+                  {pendingCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="flex-1 min-h-0 flex flex-col max-w-3xl w-full mx-auto">
+
+      {/* ================= UNIFIED SINGLE CHAT ================= */}
+      {!showPro && (
+        <>
+          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+            {messages.length === 0 ? (
+              <div className="min-h-full flex flex-col items-center justify-center text-center py-8 px-2">
+                <UveysAILogo size="lg" className="shadow-[0_10px_28px_rgba(37,99,235,0.28)] mb-4" />
+                <h2 className="font-display text-xl font-bold text-white">
+                  Salam
+                  {memory.rememberedName || currentUser?.displayName
+                    ? `, ${memory.rememberedName || currentUser?.displayName}`
+                    : ''}
+                  !
+                </h2>
+                <p className="text-xs text-[#8b95a7] max-w-xs mt-1.5 leading-relaxed">
+                  Hər şey bir söhbətdədir — sual ver, şəkil yarat və ya yükləyib düzəlt, xətaları
+                  yoxla və qayda skanı et.
+                </p>
+
+                <div className="grid grid-cols-2 gap-2 w-full max-w-sm mt-6">
+                  <button
+                    onClick={() => {
+                      setWebSearchMode(true);
+                      textareaRef.current?.focus();
+                    }}
+                    className="col-span-2 text-left px-3.5 py-3 rounded-xl bg-[#131823] border border-[#38bdf8]/35 hover:border-[#38bdf8]/80 transition-colors cursor-pointer flex items-center gap-3"
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-[#38bdf8]/15 flex items-center justify-center shrink-0">
+                      <Globe className="w-4 h-4 text-[#38bdf8]" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-white">İnternetdə axtarış</p>
+                      <p className="text-[10px] text-[#8b95a7]">
+                        Aktual xəbərlər, canlı hava proqnozu və təsdiqlənmiş cavablar
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    onClick={() => sendMessage('Bakı gecə şəkil yarat')}
+                    className="text-left px-3.5 py-3 rounded-xl bg-[#131823] border border-white/[0.08] hover:border-[#3b82f6]/60 transition-colors cursor-pointer space-y-1"
+                  >
+                    <ImageIcon className="w-4 h-4 text-[#38bdf8]" />
+                    <p className="text-xs font-semibold text-white">Şəkil yarat</p>
+                    <p className="text-[10px] text-[#8b95a7]">Bakı gecə mənzərəsi</p>
+                  </button>
+
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    className="text-left px-3.5 py-3 rounded-xl bg-[#131823] border border-white/[0.08] hover:border-[#3b82f6]/60 transition-colors cursor-pointer space-y-1"
+                  >
+                    <Sparkles className="w-4 h-4 text-emerald-400" />
+                    <p className="text-xs font-semibold text-white">Foto düzəlt</p>
+                    <p className="text-[10px] text-[#8b95a7]">Şəkil yüklə, filtr vur</p>
+                  </button>
+
+                  <button
+                    onClick={() => sendMessage('Xətaları yoxla və düzəlt')}
+                    className="text-left px-3.5 py-3 rounded-xl bg-[#131823] border border-white/[0.08] hover:border-[#3b82f6]/60 transition-colors cursor-pointer space-y-1"
+                  >
+                    <Wrench className="w-4 h-4 text-amber-400" />
+                    <p className="text-xs font-semibold text-white">Xəta düzəlt</p>
+                    <p className="text-[10px] text-[#8b95a7]">Sistem sağlamlığı {healthScore}%</p>
+                  </button>
+
+                  <button
+                    onClick={() => sendMessage('Porno skanı et')}
+                    className="text-left px-3.5 py-3 rounded-xl bg-[#131823] border border-white/[0.08] hover:border-rose-500/60 transition-colors cursor-pointer space-y-1"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-rose-400" />
+                    <p className="text-xs font-semibold text-white">Qayda və 18+</p>
+                    <p className="text-[10px] text-[#8b95a7]">Hamı üçün pulsuz qoruma</p>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {messages.map((msg) => {
+                  const isUser = msg.role === 'user';
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex gap-2.5 ${isUser ? 'justify-end' : 'justify-start'}`}
+                    >
+                      {!isUser && <UveysAILogo size="sm" className="mt-0.5" />}
+
+                      <div
+                        className={`${
+                          msg.attachment ? 'w-full max-w-[92%]' : 'max-w-[84%]'
+                        } space-y-1 ${isUser ? 'items-end flex flex-col' : ''}`}
+                      >
+                        <div
+                          className={`rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap break-words ${
+                            isUser
+                              ? 'bg-[#2563eb] text-white keep-white rounded-br-sm'
+                              : msg.sourceMode === 'error'
+                                ? 'bg-rose-500/10 border border-rose-500/30 text-[#fecdd3] rounded-bl-sm'
+                                : 'bg-[#131823] border border-white/[0.08] text-[#e2e8f0] rounded-bl-sm'
+                          }`}
+                        >
+                          {!isUser && msg.badge && (
+                            <div
+                              className={`inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide mb-1 ${
+                                msg.sourceMode === 'error' ? 'text-rose-400' : 'text-[#38bdf8]'
+                              }`}
+                            >
+                              {msg.sourceMode === 'error' ? (
+                                <AlertTriangle className="w-3 h-3" />
+                              ) : (
+                                <ShieldCheck className="w-3 h-3" />
+                              )}
+                              <span>{msg.sourceMode === 'web' ? 'UveysAI' : msg.badge}</span>
+                            </div>
+                          )}
+                          <div>{isUser ? msg.text : renderRichText(msg.text)}</div>
+
+                          {/* Inline Generated Image */}
+                          {msg.attachment?.kind === 'generated_image' && (
+                            <InlineGeneratedImageCard
+                              prompt={msg.attachment.prompt}
+                              initialStyle={msg.attachment.style}
+                              initialAspect={msg.attachment.aspect}
+                              initialOverlayText={msg.attachment.overlayText}
+                              initialSeed={msg.attachment.seed}
+                              onNotify={onNotify}
+                            />
+                          )}
+
+                          {/* Inline Uploaded Photo Editor */}
+                          {msg.attachment?.kind === 'photo_editor' && (
+                            <InlinePhotoEditorCard
+                              photoUrl={msg.attachment.photoUrl}
+                              onNotify={onNotify}
+                            />
+                          )}
+
+                          {/* Inline Diagnostics & Auto-Fix Card */}
+                          {msg.attachment?.kind === 'diagnostics' && (
+                            <div className="mt-2.5 pt-2.5 border-t border-white/[0.07] space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-white">
+                                  Sağlamlıq: {healthScore}%
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    onClick={onRunScan}
+                                    className="h-7 px-2.5 rounded-lg bg-[#0a0e17] border border-white/[0.08] text-[10px] font-semibold text-[#cbd5e1] cursor-pointer"
+                                  >
+                                    Yenilə
+                                  </button>
+                                  {fixableCount > 0 && (
+                                    <button
+                                      disabled={fixingAll}
+                                      onClick={async () => {
+                                        setFixingAll(true);
+                                        await onFixAllIssues();
+                                        setFixingAll(false);
+                                      }}
+                                      className="h-7 px-2.5 rounded-lg qz-blue-btn text-white keep-white text-[10px] font-semibold cursor-pointer disabled:opacity-60"
+                                    >
+                                      {fixingAll
+                                        ? 'Düzəlir...'
+                                        : `Hamısını düzəlt (${fixableCount})`}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              {diagnostics.length === 0 ? (
+                                <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-3 py-2 text-[11px] text-emerald-400 flex items-center gap-2">
+                                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                  <span>Heç bir texniki xəta yoxdur.</span>
+                                </div>
+                              ) : (
+                                <div className="space-y-1.5">
+                                  {diagnostics.map((issue) => (
+                                    <div
+                                      key={issue.id}
+                                      className="rounded-xl bg-[#0a0e17] border border-white/[0.08] p-2.5 flex items-center justify-between gap-2"
+                                    >
+                                      <div className="min-w-0">
+                                        <p className="text-xs font-semibold text-white truncate">
+                                          {issue.title}
+                                        </p>
+                                        <p className="text-[10px] text-[#8b95a7] truncate">
+                                          {issue.detail}
+                                        </p>
+                                      </div>
+                                      {issue.fixable && (
+                                        <button
+                                          disabled={busyId === issue.id}
+                                          onClick={async () => {
+                                            setBusyId(issue.id);
+                                            await onFixIssue(issue);
+                                            setBusyId(null);
+                                          }}
+                                          className="h-7 px-2.5 rounded-lg qz-blue-btn text-white keep-white text-[10px] font-semibold shrink-0 cursor-pointer disabled:opacity-60"
+                                        >
+                                          {busyId === issue.id ? '...' : 'Düzəlt'}
+                                        </button>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Inline Moderation & Safety Card */}
+                          {msg.attachment?.kind === 'moderation' && (
+                            <div className="mt-2.5 pt-2.5 border-t border-white/[0.07] space-y-2.5">
+                              <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-2.5 text-[11px] text-[#e2e8f0]">
+                                <strong className="text-emerald-400">Pulsuz qoruma:</strong> Porno
+                                və 18+ paylaşan hesablar Pro almayanlar daxil hamı üçün avtomatik
+                                bloklanır və silinir.
+                              </div>
+
+                              {/* Quick moderation tester */}
+                              <form onSubmit={handleTestCheck} className="flex gap-1.5">
+                                <div className="relative flex-1">
+                                  <Search className="w-3 h-3 text-[#6f7b91] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                                  <input
+                                    type="text"
+                                    value={testText}
+                                    onChange={(e) => {
+                                      setTestText(e.target.value);
+                                      if (!e.target.value) setTestResult(null);
+                                    }}
+                                    placeholder="Mətni yoxla..."
+                                    className="w-full h-8 pl-7 pr-2.5 rounded-lg bg-[#0a0e17] border border-white/[0.08] text-[11px] text-white placeholder:text-[#6f7b91] outline-none focus:border-[#3b82f6]"
+                                  />
+                                </div>
+                                <button
+                                  type="submit"
+                                  className="h-8 px-3 rounded-lg qz-blue-btn text-white keep-white text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Yoxla
+                                </button>
+                              </form>
+                              {testResult && (
+                                <div
+                                  className={`rounded-lg px-2.5 py-1.5 text-[11px] border ${
+                                    testResult.allowed
+                                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                                      : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+                                  }`}
+                                >
+                                  {testResult.allowed
+                                    ? 'Təmizdir — qayda pozuntusu yoxdur.'
+                                    : `Bloklanacaq: ${testResult.matchedTerms.join(', ')}`}
+                                </div>
+                              )}
+
+                              {/* Active violations */}
+                              {violations.length > 0 && (
+                                <div className="space-y-1.5">
+                                  {violations.map((v) => (
+                                    <div
+                                      key={v.id}
+                                      className="rounded-xl bg-[#0a0e17] border border-rose-500/35 p-2.5 flex items-center justify-between gap-2"
+                                    >
+                                      <div className="min-w-0">
+                                        <p className="text-xs font-semibold text-white truncate">
+                                          {v.authorName}
+                                        </p>
+                                        <p className="text-[10px] text-rose-400 truncate">
+                                          {v.matchedTerms.join(', ')}
+                                        </p>
+                                      </div>
+                                      <button
+                                        disabled={busyId === v.id}
+                                        onClick={async () => {
+                                          setBusyId(v.id);
+                                          await onBanAndPurgeViolation(v);
+                                          setBusyId(null);
+                                        }}
+                                        className="h-7 px-2.5 rounded-lg bg-rose-600 text-white keep-white text-[10px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60"
+                                      >
+                                        <Ban className="w-3 h-3" />
+                                        <span>Sil və blokla</span>
+                                      </button>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {/* Banned accounts */}
+                              {bannedAccounts.length > 0 && (
+                                <div className="space-y-1.5">
+                                  <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8b95a7]">
+                                    Bloklanmış hesablar ({bannedAccounts.length})
+                                  </p>
+                                  {bannedAccounts.slice(0, 5).map((acc) => (
+                                    <div
+                                      key={acc.uid}
+                                      className="rounded-xl bg-[#0a0e17] border border-white/[0.08] px-2.5 py-2 flex items-center justify-between gap-2"
+                                    >
+                                      <div className="min-w-0">
+                                        <p className="text-xs font-semibold text-white truncate">
+                                          {acc.displayName}
+                                        </p>
+                                        <p className="text-[10px] text-[#8b95a7] truncate">
+                                          @{acc.handle}
+                                        </p>
+                                      </div>
+                                      <button
+                                        onClick={() => onUnbanAccount(acc.uid)}
+                                        className="h-6 px-2 rounded-md bg-white/10 text-[10px] text-white cursor-pointer"
+                                      >
+                                        Bərpa et
+                                      </button>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {/* Compact logs clear */}
+                              {moderationLogs.length > 0 && (
+                                <div className="flex items-center justify-between text-[10px] text-[#8b95a7] pt-1">
+                                  <span>{moderationLogs.length} jurnal qeydi</span>
+                                  <button
+                                    onClick={onClearLogs}
+                                    className="text-rose-400 hover:underline cursor-pointer"
+                                  >
+                                    Jurnalı təmizlə
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {!isUser && msg.actions && msg.actions.length > 0 && !msg.attachment && (
+                            <div className="flex flex-wrap gap-1.5 mt-2.5 pt-2.5 border-t border-white/[0.07]">
+                              {msg.actions.map((act) => (
+                                <button
+                                  key={act.id}
+                                  onClick={() => handleAction(act)}
+                                  disabled={fixingAll}
+                                  className="h-7 px-3 rounded-lg qz-blue-btn text-white keep-white text-[11px] font-semibold cursor-pointer active:scale-95 transition-transform disabled:opacity-60"
+                                >
+                                  {act.label}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 px-1 text-[10px] text-[#8b95a7]">
+                          <span className="tabular-nums">{formatClock(msg.createdAtMs)}</span>
+                          {!isUser && (
+                            <button
+                              onClick={() => handleCopy(msg.id, msg.text)}
+                              className="inline-flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
+                            >
+                              {copiedId === msg.id ? (
+                                <>
+                                  <Check className="w-3 h-3 text-emerald-400" />
+                                  <span className="text-emerald-400">Kopyalandı</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3 h-3" />
+                                  <span>Kopyala</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {thinking && (
+                  <div className="flex gap-2.5 justify-start">
+                    <UveysAILogo size="sm" />
+                    <div className="bg-[#131823] border border-white/[0.08] rounded-2xl rounded-bl-sm px-4 py-3 flex items-center gap-2">
+                      {loadingMode === 'search' ? (
+                        <>
+                          <Globe className="w-3.5 h-3.5 text-[#38bdf8] animate-spin" />
+                          <span className="text-xs text-[#cbd5e1]">İnternetdə axtarılır...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#38bdf8] animate-bounce" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#38bdf8] animate-bounce [animation-delay:120ms]" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#38bdf8] animate-bounce [animation-delay:240ms]" />
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+                <div ref={scrollEndRef} />
+              </>
+            )}
+          </div>
+
+          {showQuickDrawer && (
+            <div className="shrink-0 px-4 py-2.5 border-t border-white/[0.06] bg-[#131823]">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] font-semibold text-[#8b95a7]">Sürətli alətlər</span>
+                <button
+                  onClick={() => setShowQuickDrawer(false)}
+                  className="text-[#8b95a7] hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  {
+                    label: webSearchMode ? 'İnternet axtarışı (Aktiv)' : 'İnternetdə axtar',
+                    action: () => {
+                      setWebSearchMode((v) => !v);
+                      textareaRef.current?.focus();
+                    },
+                  },
+                  {
+                    label: 'Şəkil yarat',
+                    action: () => sendMessage('Bakı gecə şəkil yarat'),
+                  },
+                  {
+                    label: 'Foto yüklə və düzəlt',
+                    action: () => fileInputRef.current?.click(),
+                  },
+                  {
+                    label: 'Xətaları yoxla',
+                    action: () => sendMessage('Xətaları yoxla və düzəlt'),
+                  },
+                  {
+                    label: 'Porno / 18+ skanı',
+                    action: () => sendMessage('Porno skanı et'),
+                  },
+                  {
+                    label: 'Video ideyası',
+                    action: () => sendMessage('Video ideyası ver'),
+                  },
+                  {
+                    label: 'Güclü şifrə',
+                    action: () => sendMessage('Güclü şifrə yarat'),
+                  },
+                  {
+                    label: 'Planlı mesaj (Pro)',
+                    action: () => setShowPro(true),
+                  },
+                  ...(messages.length > 0
+                    ? [{ label: 'Yeni söhbət', action: handleResetChat }]
+                    : []),
+                ].map((item) => (
+                  <button
+                    key={item.label}
+                    onClick={() => {
+                      setShowQuickDrawer(false);
+                      item.action();
+                    }}
+                    className="h-7 px-2.5 rounded-lg bg-[#0a0e17] border border-white/[0.08] text-[11px] text-[#cbd5e1] hover:border-[#3b82f6]/60 hover:text-white cursor-pointer"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Pinned Unified Composer */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              sendMessage(input);
+            }}
+            className="shrink-0 px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] border-t border-white/[0.07] bg-[#0a0e17]"
+          >
+            <div className="flex items-end gap-1.5 bg-[#131823] border border-white/[0.09] focus-within:border-[#3b82f6] rounded-2xl p-1.5 transition-colors">
+              <button
+                type="button"
+                onClick={() => setShowQuickDrawer((v) => !v)}
+                aria-label="Alətlər"
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                  showQuickDrawer
+                    ? 'bg-[#2563eb] text-white keep-white'
+                    : 'text-[#8b95a7] hover:text-white'
+                }`}
+              >
+                <Plus
+                  className={`w-4 h-4 transition-transform ${showQuickDrawer ? 'rotate-45' : ''}`}
+                />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setWebSearchMode((v) => !v)}
+                aria-label="İnternetdə axtarış"
+                title="İnternetdə axtarış"
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                  webSearchMode
+                    ? 'bg-[#0284c7] text-white keep-white'
+                    : 'text-[#8b95a7] hover:text-white'
+                }`}
+              >
+                <Globe className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                aria-label="Foto yüklə"
+                className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-[#8b95a7] hover:text-white transition-colors cursor-pointer"
+              >
+                <ImageIcon className="w-4 h-4" />
+              </button>
+
+              <textarea
+                ref={textareaRef}
+                rows={1}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    sendMessage(input);
+                  }
+                }}
+                placeholder="Sual ver, axtar, şəkil yarat..."
+                className="flex-1 bg-transparent text-[13.5px] text-white placeholder:text-[#6f7b91] outline-none resize-none max-h-[108px] py-2 leading-snug"
+              />
+
+              <button
+                type="submit"
+                disabled={!input.trim() || thinking}
+                aria-label="Göndər"
+                className="w-9 h-9 rounded-xl qz-blue-btn text-white keep-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 transition-opacity"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </div>
+          </form>
+        </>
+      )}
+
+      {/* ================= UVEYSAI PRO PANEL ================= */}
+      {showPro && (
+        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          {!isPro ? (
+            <div className="rounded-2xl bg-[#131823] border border-amber-500/35 p-5 space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center keep-white shrink-0">
+                  <Crown className="w-6 h-6 text-white" />
+                </div>
+                <div>
+                  <h2 className="font-display text-lg font-bold text-white">UveysAI Pro</h2>
+                  <p className="text-xs text-[#8b95a7]">Planlı AI mesajlaşma</p>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#8b95a7]">
+                  Valyuta seçin
+                </p>
+                <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#0a0e17] border border-white/[0.08]">
+                  {(['AZN', 'USD', 'EUR'] as ProCurrency[]).map((code) => (
+                    <button
+                      key={code}
+                      onClick={() => onChangeProCurrency(code)}
+                      className={`h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        proCurrency === code
+                          ? 'bg-amber-500 text-[#0a0e17]'
+                          : 'text-[#cbd5e1] hover:text-white'
+                      }`}
+                    >
+                      {code === 'AZN' ? '₼ AZN' : code === 'USD' ? '$ USD' : '€ EUR'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#0a0e17] border border-white/[0.08] p-4 flex items-baseline justify-between">
+                <div>
+                  <span className="font-display text-3xl font-extrabold text-white tabular-nums">
+                    {formattedPrice}
+                  </span>
+                  <span className="text-xs text-[#8b95a7] ml-1.5">/ ay</span>
+                </div>
+                <span className="text-[11px] font-medium text-[#8b95a7]">
+                  5 ₼ · $2.94 · €2.70
+                </span>
+              </div>
+
+              <ul className="space-y-2.5 text-xs text-[#e2e8f0]">
+                {[
+                  'İstənilən şəxsi seçib dəqiq tarix və saatda AI ilə avtomatik mesaj göndər',
+                  'UveysAI ilə bir kliklə hazır mesaj mətni yaz',
+                  'Gözləyən və göndərilən bütün planlı mesajları idarə et',
+                ].map((item) => (
+                  <li key={item} className="flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-3 flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                <p className="text-[11px] text-[#e2e8f0] leading-relaxed">
+                  <strong className="text-emerald-400">Hamı üçün pulsuz qoruma:</strong> Porno və
+                  18+ filtri Pro xüsusiyyəti deyil — Pro almayanlar daxil bütün istifadəçilər üçün
+                  avtomatik aktivdir.
+                </p>
+              </div>
+
+              <button
+                onClick={onActivatePro}
+                className="w-full h-11 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:opacity-95 text-[#0a0e17] font-bold text-sm cursor-pointer transition-opacity"
+              >
+                UveysAI Pro-nu aktiv et ({formattedPrice}/ay)
+              </button>
+
+              <p className="text-[11px] text-[#8b95a7] text-center leading-relaxed">
+                Qeyd: Bu rejimdə kart ödənişi alınmır — sınaq üçün dərhal aktivləşir. Real ödəniş
+                üçün gələcəkdə ödəniş sistemi (məs. Stripe) qoşulmalıdır.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Crown className="w-5 h-5 text-amber-400 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white truncate">UveysAI Pro aktivdir</p>
+                      <p className="text-[11px] text-[#cbd5e1]">{activePrice.label}</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={onDeactivatePro}
+                    className="h-8 px-2.5 rounded-lg bg-[#131823] border border-white/[0.1] text-[11px] text-[#cbd5e1] hover:text-white cursor-pointer shrink-0"
+                  >
+                    Bağla
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {(['AZN', 'USD', 'EUR'] as ProCurrency[]).map((code) => (
+                    <button
+                      key={code}
+                      onClick={() => onChangeProCurrency(code)}
+                      className={`h-7 px-2.5 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer ${
+                        proCurrency === code
+                          ? 'bg-amber-500 text-[#0a0e17]'
+                          : 'bg-[#131823] border border-white/[0.08] text-[#cbd5e1] hover:text-white'
+                      }`}
+                    >
+                      {code === 'AZN' ? '5 ₼ AZN' : code === 'USD' ? '$2.94 USD' : '€2.70 EUR'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {!currentUser && (
+                <div className="rounded-2xl bg-[#131823] border border-[#3b82f6]/35 p-3.5 flex items-center justify-between gap-3">
+                  <p className="text-xs text-[#e2e8f0] leading-relaxed">
+                    Planlı mesajın <strong className="text-white">Mesajlar</strong> bölməsinə real
+                    göndərilməsi üçün hesabına daxil ol.
+                  </p>
+                  {onRequireAuth && (
+                    <button
+                      type="button"
+                      onClick={onRequireAuth}
+                      className="h-8 px-3 rounded-lg qz-blue-btn text-white keep-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                    >
+                      Daxil ol
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <form
+                onSubmit={handleScheduleSubmit}
+                className="rounded-2xl bg-[#131823] border border-white/[0.08] p-4 space-y-3.5"
+              >
+                <div className="flex items-center gap-2">
+                  <CalendarClock className="w-4 h-4 text-[#38bdf8]" />
+                  <h2 className="text-sm font-bold text-white">Planlı mesaj yarat</h2>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-semibold text-[#8b95a7] block">
+                    Kimə göndərilsin?
+                  </label>
+                  {recipients.length === 0 ? (
+                    <div className="rounded-xl bg-[#0a0e17] border border-white/[0.08] p-3 text-xs text-[#8b95a7]">
+                      Hazırda seçilə bilən istifadəçi tapılmadı.
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+                      {recipients.map((person) => {
+                        const active = selectedRecipientUid === person.uid;
+                        return (
+                          <button
+                            type="button"
+                            key={person.uid}
+                            onClick={() => {
+                              setSelectedRecipientUid(person.uid);
+                              setSchedError(null);
+                            }}
+                            className={`shrink-0 flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#2563eb]/20 border-[#3b82f6] text-white'
+                                : 'bg-[#0a0e17] border-white/[0.08] text-[#cbd5e1]'
+                            }`}
+                          >
+                            <Avatar
+                              src={person.avatarUrl}
+                              name={person.displayName}
+                              size="xs"
+                              className="w-6 h-6 text-[10px]"
+                            />
+                            <span className="max-w-[90px] truncate">{person.displayName}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-semibold text-[#8b95a7] block">
+                    Nə vaxt göndərilsin?
+                  </label>
+                  <input
+                    type="datetime-local"
+                    min={toDatetimeLocalValue(Date.now())}
+                    value={schedDateTime || ''}
+                    onChange={(e) => {
+                      setSchedDateTime(e.target.value);
+                      setSchedError(null);
+                    }}
+                    className="w-full h-10 px-3 rounded-xl bg-[#0a0e17] border border-white/[0.09] text-xs text-white outline-none focus:border-[#3b82f6] [color-scheme:dark]"
+                  />
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setQuickTime(1)}
+                      className="h-7 px-2.5 rounded-lg bg-[#0a0e17] border border-white/[0.08] text-[11px] text-[#cbd5e1] cursor-pointer"
+                    >
+                      1 dəq sonra
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQuickTime(5)}
+                      className="h-7 px-2.5 rounded-lg bg-[#0a0e17] border border-white/[0.08] text-[11px] text-[#cbd5e1] cursor-pointer"
+                    >
+                      5 dəq sonra
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQuickTime(60)}
+                      className="h-7 px-2.5 rounded-lg bg-[#0a0e17] border border-white/[0.08] text-[11px] text-[#cbd5e1] cursor-pointer"
+                    >
+                      1 saat sonra
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQuickTime(0, true)}
+                      className="h-7 px-2.5 rounded-lg bg-[#0a0e17] border border-white/[0.08] text-[11px] text-[#cbd5e1] cursor-pointer"
+                    >
+                      Sabah 09:00
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-semibold text-[#8b95a7]">Mesaj mətni</label>
+                    <button
+                      type="button"
+                      onClick={handleComposeWithAI}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#38bdf8] hover:underline cursor-pointer"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>UveysAI ilə yaz</span>
+                    </button>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={schedText}
+                    onChange={(e) => {
+                      setSchedText(e.target.value);
+                      setSchedError(null);
+                    }}
+                    placeholder="Göndəriləcək mesajı yazın..."
+                    className="w-full p-3 rounded-xl bg-[#0a0e17] border border-white/[0.09] text-xs text-white placeholder:text-[#6f7b91] outline-none focus:border-[#3b82f6] resize-none"
+                  />
+                </div>
+
+                {schedError && (
+                  <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-[11px] text-rose-400">
+                    {schedError}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={recipients.length === 0}
+                  className="w-full h-10 rounded-xl qz-blue-btn text-white keep-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <CalendarClock className="w-4 h-4" />
+                  <span>Vaxtı təyin et və planlaşdır</span>
+                </button>
+              </form>
+
+              <div className="space-y-2.5">
+                <h3 className="text-xs font-bold uppercase tracking-wide text-[#8b95a7] px-1">
+                  Planlaşdırılmış Mesajlar ({scheduledMessages.length})
+                </h3>
+                {scheduledMessages.length === 0 ? (
+                  <div className="rounded-2xl bg-[#131823] border border-white/[0.08] p-5 text-center text-xs text-[#8b95a7]">
+                    Hələ planlaşdırılmış mesaj yoxdur.
+                  </div>
+                ) : (
+                  scheduledMessages.map((item) => (
+                    <div
+                      key={item.id}
+                      className="rounded-2xl bg-[#131823] border border-white/[0.08] p-3.5 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-white truncate">
+                            {item.recipientName}{' '}
+                            <span className="text-xs font-normal text-[#8b95a7]">
+                              @{item.recipientHandle}
+                            </span>
+                          </p>
+                          <p className="text-xs text-[#cbd5e1] mt-0.5 break-words">{item.text}</p>
+                        </div>
+                        <span
+                          className={`shrink-0 px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                            item.status === 'sent'
+                              ? 'bg-emerald-500/15 text-emerald-400'
+                              : item.lastError
+                                ? 'bg-rose-500/15 text-rose-400'
+                                : 'bg-amber-500/15 text-amber-400'
+                          }`}
+                        >
+                          {item.status === 'sent'
+                            ? 'Göndərildi'
+                            : item.lastError
+                              ? 'Xəta'
+                              : 'Gözləyir'}
+                        </span>
+                      </div>
+
+                      {item.status === 'pending' && item.lastError && (
+                        <div className="rounded-lg bg-rose-500/10 border border-rose-500/25 px-2.5 py-1.5 text-[11px] text-rose-400">
+                          {item.lastError}
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
+                        <span className="text-[10px] text-[#8b95a7] tabular-nums">
+                          {new Date(
+                            item.status === 'sent' && item.sentAtMs ? item.sentAtMs : item.sendAtMs
+                          ).toLocaleString('az-AZ')}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {item.status === 'sent' && onOpenScheduledConversation && (
+                            <button
+                              onClick={() => onOpenScheduledConversation(item)}
+                              className="h-7 px-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer hover:bg-emerald-500/25"
+                            >
+                              <MessageSquare className="w-3 h-3" />
+                              <span>Söhbəti aç</span>
+                            </button>
+                          )}
+                          {item.status === 'pending' && (
+                            <button
+                              disabled={sendingItemId === item.id}
+                              onClick={() => void handleSendNowClick(item)}
+                              className="h-7 px-2.5 rounded-lg qz-blue-btn text-white keep-white text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+                            >
+                              {sendingItemId === item.id ? 'Göndərilir...' : 'İndi göndər'}
+                            </button>
+                          )}
+                          <button
+                            onClick={() => onDeleteScheduled(item.id)}
+                            aria-label="Sil"
+                            className="w-7 h-7 rounded-lg bg-[#0a0e17] border border-white/[0.08] flex items-center justify-center text-[#8b95a7] hover:text-rose-400 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      </div>
+      {showVideoCall && (
+        <UveysVideoCallModal
+          currentUser={currentUser}
+          profiles={profiles}
+          channels={channels}
+          videos={videos}
+          storiesCount={stories.length}
+          diagnostics={diagnostics}
+          violations={violations}
+          memory={memory}
+          lang={lang}
+          onClose={() => setShowVideoCall(false)}
+          onNotify={onNotify}
+        />
+      )}
+    </div>
+  );
+};

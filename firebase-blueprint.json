@@ -1,0 +1,599 @@
+{
+  "entities": {
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public non-PII creator and user profile visible across Qaim Zəki.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "handle": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9._\\-]+$" },
+        "bio": { "type": "string", "maxLength": 220 },
+        "avatarUrl": { "type": "string", "maxLength": 350000 },
+        "followersCount": { "type": "integer" },
+        "followingCount": { "type": "integer" },
+        "postsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "handle", "bio", "avatarUrl", "followersCount", "followingCount", "postsCount", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Owner-only private account data containing email and saved video IDs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "savedVideoIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "savedVideoIds", "createdAt", "updatedAt"]
+    },
+    "Follow": {
+      "title": "Follow",
+      "description": "Follower relationship edge between two users.",
+      "type": "object",
+      "properties": {
+        "followerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followerId", "targetId", "createdAt"]
+    },
+    "Channel": {
+      "title": "Channel",
+      "description": "Creator-owned broadcast channel where videos are published and subscribers gather.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "ownerAvatarUrl": { "type": "string", "maxLength": 350000 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "handle": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9._\\-]+$" },
+        "description": { "type": "string", "maxLength": 300 },
+        "bannerUrl": { "type": "string", "maxLength": 350000 },
+        "avatarUrl": { "type": "string", "maxLength": 350000 },
+        "subscribersCount": { "type": "integer" },
+        "videosCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "ownerAvatarUrl", "name", "handle", "description", "bannerUrl", "avatarUrl", "subscribersCount", "videosCount", "createdAt", "updatedAt"]
+    },
+    "ChannelSubscription": {
+      "title": "ChannelSubscription",
+      "description": "Subscription record linking a user to a channel.",
+      "type": "object",
+      "properties": {
+        "subscriberId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["subscriberId", "channelId", "createdAt"]
+    },
+    "Video": {
+      "title": "Video",
+      "description": "Long-form Home video (up to 7200s) or vertical Short (up to 300s).",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorAvatarUrl": { "type": "string", "maxLength": 350000 },
+        "channelId": { "type": "string", "maxLength": 128 },
+        "channelName": { "type": "string", "maxLength": 60 },
+        "kind": { "type": "string", "enum": ["long", "short"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "durationSec": { "type": "integer" },
+        "thumbnailUrl": { "type": "string", "maxLength": 350000 },
+        "mediaUrl": { "type": "string", "maxLength": 350000 },
+        "storageMode": { "type": "string", "enum": ["url", "inline", "local", "showcase"] },
+        "viewsCount": { "type": "integer" },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorAvatarUrl", "channelId", "channelName", "kind", "title", "description", "category", "durationSec", "thumbnailUrl", "mediaUrl", "storageMode", "viewsCount", "likesCount", "commentsCount", "createdAt", "updatedAt"]
+    },
+    "VideoLike": {
+      "title": "VideoLike",
+      "description": "User like edge on a video or short.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "videoId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "videoId", "createdAt"]
+    },
+    "VideoComment": {
+      "title": "VideoComment",
+      "description": "Public comment attached to a video or short.",
+      "type": "object",
+      "properties": {
+        "videoId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorAvatarUrl": { "type": "string", "maxLength": 350000 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["videoId", "authorId", "authorName", "authorAvatarUrl", "text", "createdAt"]
+    },
+    "ProfilePost": {
+      "title": "ProfilePost",
+      "description": "Profile grid photo or video post.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorAvatarUrl": { "type": "string", "maxLength": 350000 },
+        "mediaType": { "type": "string", "enum": ["photo", "video"] },
+        "mediaUrl": { "type": "string", "maxLength": 350000 },
+        "thumbnailUrl": { "type": "string", "maxLength": 350000 },
+        "caption": { "type": "string", "maxLength": 600 },
+        "likesCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorAvatarUrl", "mediaType", "mediaUrl", "thumbnailUrl", "caption", "likesCount", "createdAt"]
+    },
+    "Story": {
+      "title": "Story",
+      "description": "24-hour status story shown on profiles.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorAvatarUrl": { "type": "string", "maxLength": 350000 },
+        "mediaType": { "type": "string", "enum": ["text", "photo"] },
+        "text": { "type": "string", "maxLength": 220 },
+        "mediaUrl": { "type": "string", "maxLength": 350000 },
+        "surfaceTheme": { "type": "string", "enum": ["obsidian", "charcoal", "silver", "ivory"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAtMs": { "type": "integer" }
+      },
+      "required": ["authorId", "authorName", "authorAvatarUrl", "mediaType", "text", "mediaUrl", "surfaceTheme", "createdAt", "expiresAtMs"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Private 1-to-1 messaging thread strictly bounded to 2 participants.",
+      "type": "object",
+      "properties": {
+        "participantIds": { "type": "array" },
+        "participantAName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "participantAAvatar": { "type": "string", "maxLength": 350000 },
+        "participantBName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "participantBAvatar": { "type": "string", "maxLength": 350000 },
+        "lastMessageText": { "type": "string", "maxLength": 180 },
+        "lastMessageType": { "type": "string", "enum": ["text", "photo", "video", "voice"] },
+        "lastMessageSenderId": { "type": "string", "maxLength": 128 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participantIds", "participantAName", "participantAAvatar", "participantBName", "participantBAvatar", "lastMessageText", "lastMessageType", "lastMessageSenderId", "lastMessageAt", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Private message supporting text, photo, video, and voice note.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["text", "photo", "video", "voice"] },
+        "text": { "type": "string", "maxLength": 1000 },
+        "mediaUrl": { "type": "string", "maxLength": 350000 },
+        "durationSec": { "type": "integer" },
+        "waveform": { "type": "array" },
+        "storageMode": { "type": "string", "enum": ["none", "url", "inline", "local"] },
+        "readBy": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "type", "text", "mediaUrl", "durationSec", "waveform", "storageMode", "readBy", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Private activity notification scoped strictly to its recipient.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "actorAvatarUrl": { "type": "string", "maxLength": 350000 },
+        "type": { "type": "string", "enum": ["follow", "subscribe", "like", "comment", "message"] },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "targetRoute": { "type": "string", "enum": ["home", "shorts", "messages", "channels", "profile"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientId", "actorId", "actorName", "actorAvatarUrl", "type", "summary", "targetRoute", "targetId", "read", "createdAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Server-enforced least-privilege admin role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["super_admin", "moderator", "security_viewer"] },
+        "active": { "type": "boolean" },
+        "assignedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "active", "assignedBy", "createdAt", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable append-only log of admin and moderator actions.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "actorRole": { "type": "string", "enum": ["super_admin", "moderator", "security_viewer"] },
+        "action": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "targetType": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "actorEmail", "actorRole", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "User-submitted content or account moderation report.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "targetType": { "type": "string", "enum": ["video", "short", "story", "comment", "profile", "message", "challenge", "poll", "question", "community"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "targetAuthorId": { "type": "string", "maxLength": 128 },
+        "targetLabel": { "type": "string", "maxLength": 120 },
+        "reason": { "type": "string", "enum": ["spam", "fake_account", "adult_content", "harassment", "malicious_link", "other"] },
+        "details": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["open", "reviewing", "resolved", "dismissed"] },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "resolutionNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "reporterName", "targetType", "targetId", "targetAuthorId", "targetLabel", "reason", "details", "status", "reviewedBy", "resolutionNote", "createdAt", "updatedAt"]
+    },
+    "BlockedUser": {
+      "title": "BlockedUser",
+      "description": "Per-user block record enforced across messaging and UI.",
+      "type": "object",
+      "properties": {
+        "blockerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blockedId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blockedName": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blockerId", "blockedId", "blockedName", "createdAt"]
+    },
+    "SecurityEvent": {
+      "title": "SecurityEvent",
+      "description": "Tamper-proof security alert and login verification event.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "eventType": { "type": "string", "enum": ["login_check", "suspicious_login", "unauthorized_attempt", "malicious_file", "malicious_link", "spam_blocked", "recovery_request", "backup_created", "role_change"] },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "deviceHash": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "actorEmail", "eventType", "severity", "summary", "deviceHash", "createdAt"]
+    },
+    "Challenge": {
+      "title": "Challenge",
+      "description": "Weekly or topic-based video challenge with hashtag and real winner tracking.",
+      "type": "object",
+      "properties": {
+        "creatorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "creatorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "creatorAvatarUrl": { "type": "string", "maxLength": 350000 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 400 },
+        "hashtag": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "weekKey": { "type": "string", "minLength": 6, "maxLength": 12 },
+        "status": { "type": "string", "enum": ["active", "closed"] },
+        "winnerEntryId": { "type": "string", "maxLength": 128 },
+        "winnerAuthorName": { "type": "string", "maxLength": 60 },
+        "entriesCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["creatorId", "creatorName", "creatorAvatarUrl", "title", "description", "hashtag", "weekKey", "status", "winnerEntryId", "winnerAuthorName", "entriesCount", "createdAt", "updatedAt"]
+    },
+    "ChallengeEntry": {
+      "title": "ChallengeEntry",
+      "description": "Video submission linked to a challenge.",
+      "type": "object",
+      "properties": {
+        "challengeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "videoId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorAvatarUrl": { "type": "string", "maxLength": 350000 },
+        "videoTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "thumbnailUrl": { "type": "string", "maxLength": 350000 },
+        "votesCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["challengeId", "videoId", "authorId", "authorName", "authorAvatarUrl", "videoTitle", "thumbnailUrl", "votesCount", "createdAt"]
+    },
+    "ChallengeVote": {
+      "title": "ChallengeVote",
+      "description": "Deterministic vote record preventing duplicate votes per challenge entry.",
+      "type": "object",
+      "properties": {
+        "entryId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entryId", "userId", "createdAt"]
+    },
+    "Poll": {
+      "title": "Poll",
+      "description": "Interactive multi-option poll with live vote counts.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorAvatarUrl": { "type": "string", "maxLength": 350000 },
+        "question": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "options": { "type": "array" },
+        "optionVotes": { "type": "array" },
+        "totalVotes": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "closed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorAvatarUrl", "question", "options", "optionVotes", "totalVotes", "status", "createdAt", "updatedAt"]
+    },
+    "PollVote": {
+      "title": "PollVote",
+      "description": "Deterministic single-vote edge preventing duplicate poll voting.",
+      "type": "object",
+      "properties": {
+        "pollId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "optionIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pollId", "userId", "optionIndex", "createdAt"]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "Profile Question Box item with privacy and moderation controls.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "maxLength": 60 },
+        "isAnonymous": { "type": "boolean" },
+        "questionText": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "answerText": { "type": "string", "maxLength": 500 },
+        "answerMediaType": { "type": "string", "enum": ["none", "photo", "video"] },
+        "answerMediaUrl": { "type": "string", "maxLength": 350000 },
+        "status": { "type": "string", "enum": ["pending", "answered", "hidden"] },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientId", "senderId", "senderName", "isAnonymous", "questionText", "answerText", "answerMediaType", "answerMediaUrl", "status", "isPublic", "createdAt", "updatedAt"]
+    },
+    "Community": {
+      "title": "Community",
+      "description": "Public or private topic community with role-based moderation.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 300 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "avatarUrl": { "type": "string", "maxLength": 350000 },
+        "membersCount": { "type": "integer" },
+        "postsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "name", "description", "category", "visibility", "avatarUrl", "membersCount", "postsCount", "createdAt", "updatedAt"]
+    },
+    "CommunityMember": {
+      "title": "CommunityMember",
+      "description": "Membership record with owner/moderator/member role inside a community.",
+      "type": "object",
+      "properties": {
+        "communityId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "userAvatarUrl": { "type": "string", "maxLength": 350000 },
+        "role": { "type": "string", "enum": ["owner", "moderator", "member"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["communityId", "userId", "userName", "userAvatarUrl", "role", "createdAt"]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Discussion post or shared video inside a community.",
+      "type": "object",
+      "properties": {
+        "communityId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorAvatarUrl": { "type": "string", "maxLength": 350000 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "videoId": { "type": "string", "maxLength": 128 },
+        "mediaUrl": { "type": "string", "maxLength": 350000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["communityId", "authorId", "authorName", "authorAvatarUrl", "text", "videoId", "mediaUrl", "createdAt"]
+    },
+    "ProfileSettings": {
+      "title": "ProfileSettings",
+      "description": "Custom profile theme, layout, privacy preferences, and optional declared country.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "theme": { "type": "string", "enum": ["obsidian", "midnight", "graphite", "alabaster"] },
+        "layout": { "type": "string", "enum": ["grid", "showcase", "compact"] },
+        "accentColor": { "type": "string", "enum": ["silver", "cyan", "emerald", "amber"] },
+        "questionBoxOpen": { "type": "boolean" },
+        "memoriesPrivate": { "type": "boolean" },
+        "showStats": { "type": "boolean" },
+        "videoReplyAllowed": { "type": "boolean" },
+        "country": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "theme", "layout", "accentColor", "questionBoxOpen", "memoriesPrivate", "showStats", "videoReplyAllowed", "country", "updatedAt"]
+    },
+    "VideoMeta": {
+      "title": "VideoMeta",
+      "description": "Extended metadata for hashtags, spoken transcript, subtitles, video replies, and collabs.",
+      "type": "object",
+      "properties": {
+        "videoId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hashtags": { "type": "array" },
+        "transcript": { "type": "string", "maxLength": 4000 },
+        "subtitles": { "type": "array" },
+        "replyToVideoId": { "type": "string", "maxLength": 128 },
+        "replyToTitle": { "type": "string", "maxLength": 120 },
+        "replyToAuthorName": { "type": "string", "maxLength": 60 },
+        "collabWithUid": { "type": "string", "maxLength": 128 },
+        "collabWithName": { "type": "string", "maxLength": 60 },
+        "collabStatus": { "type": "string", "enum": ["none", "pending", "accepted"] },
+        "memoryResharedFromId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["videoId", "authorId", "hashtags", "transcript", "subtitles", "replyToVideoId", "replyToTitle", "replyToAuthorName", "collabWithUid", "collabWithName", "collabStatus", "memoryResharedFromId", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public profile records without email or PII."
+    },
+    "/usersPrivate/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Owner-only private user settings and email."
+    },
+    "/follows/{followId}": {
+      "schema": { "$ref": "#/entities/Follow" },
+      "description": "User follow edges."
+    },
+    "/channels/{channelId}": {
+      "schema": { "$ref": "#/entities/Channel" },
+      "description": "Public creator channels."
+    },
+    "/channelSubscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/ChannelSubscription" },
+      "description": "User channel subscriptions."
+    },
+    "/videos/{videoId}": {
+      "schema": { "$ref": "#/entities/Video" },
+      "description": "Long videos (<= 2h) and vertical Shorts (<= 5m)."
+    },
+    "/videoLikes/{likeId}": {
+      "schema": { "$ref": "#/entities/VideoLike" },
+      "description": "Per-user video like edges."
+    },
+    "/videoComments/{commentId}": {
+      "schema": { "$ref": "#/entities/VideoComment" },
+      "description": "Public comments on videos and shorts."
+    },
+    "/profilePosts/{postId}": {
+      "schema": { "$ref": "#/entities/ProfilePost" },
+      "description": "Profile photo and video posts."
+    },
+    "/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/Story" },
+      "description": "24-hour status stories."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Private 1-to-1 messaging conversations."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Private messages (text, photo, video, voice) inside a conversation."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Private notifications delivered to recipientId."
+    },
+    "/adminRoles/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Least-privilege admin role assignments managed by super_admin."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable append-only history of admin and moderator actions."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "User-submitted reports reviewed by moderators and super_admin."
+    },
+    "/blockedUsers/{blockId}": {
+      "schema": { "$ref": "#/entities/BlockedUser" },
+      "description": "User block relationships enforced in messaging and UI."
+    },
+    "/securityEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/SecurityEvent" },
+      "description": "Tamper-proof security notifications and login check records."
+    },
+    "/challenges/{challengeId}": {
+      "schema": { "$ref": "#/entities/Challenge" },
+      "description": "Public video challenges with hashtags and weekly winners."
+    },
+    "/challengeEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/ChallengeEntry" },
+      "description": "Video entries linked to challenges."
+    },
+    "/challengeVotes/{voteId}": {
+      "schema": { "$ref": "#/entities/ChallengeVote" },
+      "description": "Duplicate-safe votes for challenge entries."
+    },
+    "/polls/{pollId}": {
+      "schema": { "$ref": "#/entities/Poll" },
+      "description": "Interactive multi-option polls."
+    },
+    "/pollVotes/{voteId}": {
+      "schema": { "$ref": "#/entities/PollVote" },
+      "description": "Duplicate-safe votes for interactive polls."
+    },
+    "/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/Question" },
+      "description": "Profile Question Box submissions and answers."
+    },
+    "/communities/{communityId}": {
+      "schema": { "$ref": "#/entities/Community" },
+      "description": "Public and private communities."
+    },
+    "/communityMembers/{memberId}": {
+      "schema": { "$ref": "#/entities/CommunityMember" },
+      "description": "Community membership records and roles."
+    },
+    "/communityPosts/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityPost" },
+      "description": "Community discussion posts."
+    },
+    "/profileSettings/{userId}": {
+      "schema": { "$ref": "#/entities/ProfileSettings" },
+      "description": "User profile theme, layout, privacy toggles, and optional declared country."
+    },
+    "/videoMeta/{videoId}": {
+      "schema": { "$ref": "#/entities/VideoMeta" },
+      "description": "Hashtags, spoken transcript, subtitles, video replies, and collab links for videos."
+    }
+  }
+}

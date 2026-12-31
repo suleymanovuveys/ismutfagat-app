@@ -1,0 +1,889 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Manrope", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --qz-bg: #0a0e17;
+  --qz-surface: #121826;
+  --qz-surface-2: #182032;
+  --qz-border: rgba(255, 255, 255, 0.08);
+  --qz-border-strong: rgba(255, 255, 255, 0.16);
+  --qz-blue: #2563eb;
+  --qz-blue-bright: #2f7cf6;
+  --qz-cyan: #22b8ff;
+  --qz-text: #f5f7fb;
+  --qz-muted: #8b95a7;
+}
+
+html.light {
+  color-scheme: light;
+  --qz-bg: #f3f6fb;
+  --qz-surface: #ffffff;
+  --qz-surface-2: #e8eef7;
+  --qz-border: rgba(15, 23, 42, 0.1);
+  --qz-border-strong: rgba(15, 23, 42, 0.18);
+  --qz-text: #0f172a;
+  --qz-muted: #526075;
+}
+
+/* Light theme readability overrides for Qaimzəki dark navy tokens */
+html.light body,
+html.light .bg-\[\#0a0e17\],
+html.light .bg-\[\#0a0e17\]\/94,
+html.light .bg-\[\#0a0e17\]\/96,
+html.light .bg-\[\#0a0e17\]\/97,
+html.light .bg-\[\#0a0e17\]\/98 {
+  background-color: #f3f6fb !important;
+  color: #0f172a !important;
+}
+
+html.light .bg-\[\#101522\],
+html.light .bg-\[\#121826\],
+html.light .bg-\[\#131823\],
+html.light .bg-\[\#131a28\],
+html.light .bg-\[\#151c2b\],
+html.light .bg-\[\#151d2e\],
+html.light .bg-\[\#161e2e\],
+html.light .bg-\[\#171f30\],
+html.light .bg-\[\#182032\],
+html.light .bg-\[\#182135\],
+html.light .bg-\[\#18233a\],
+html.light .bg-\[\#192234\],
+html.light .bg-\[\#1a2234\],
+html.light .bg-\[\#1c2538\],
+html.light .bg-\[\#1d2638\] {
+  background-color: #ffffff !important;
+}
+
+html.light .bg-\[\#1b141a\] {
+  background-color: #fff1f2 !important;
+}
+
+html.light .border-white\/\[0\.05\],
+html.light .border-white\/\[0\.06\],
+html.light .border-white\/\[0\.07\],
+html.light .border-white\/\[0\.08\],
+html.light .border-white\/10,
+html.light .border-white\/12,
+html.light .border-white\/15,
+html.light .divide-white\/\[0\.05\] > :not(:first-child),
+html.light .divide-white\/\[0\.06\] > :not(:first-child) {
+  border-color: rgba(15, 23, 42, 0.1) !important;
+}
+
+html.light .border-\[\#0a0e17\] {
+  border-color: #f3f6fb !important;
+}
+
+html.light .text-white:not(.qz-blue-btn):not(.bg-black):not(.bg-black\/30):not(.bg-black\/40):not(.bg-black\/45):not(.bg-black\/50):not(.bg-black\/55):not(.bg-black\/65):not(.bg-black\/80):not(.bg-\[\#2563eb\]):not(.keep-white),
+html.light .text-\[\#f5f7fb\],
+html.light .text-\[\#f1f5f9\] {
+  color: #0f172a !important;
+}
+
+html.light .qz-blue-btn,
+html.light .qz-blue-btn .text-white,
+html.light .qz-blue-btn span,
+html.light .bg-\[\#2563eb\],
+html.light .bg-\[\#2563eb\] span,
+html.light .keep-white,
+html.light .keep-white * {
+  color: #ffffff !important;
+}
+
+html.light .text-\[\#e2e8f0\],
+html.light .text-\[\#d8e0ef\],
+html.light .text-\[\#cbd5e1\] {
+  color: #334155 !important;
+}
+
+html.light .text-\[\#9aa4b5\],
+html.light .text-\[\#8b95a7\],
+html.light .text-\[\#6f7b91\] {
+  color: #526075 !important;
+}
+
+html.light .placeholder\:text-\[\#6f7b91\]::placeholder,
+html.light .placeholder\:text-\[\#64748b\]::placeholder {
+  color: #64748b !important;
+}
+
+html.light .hover\:bg-white\/\[0\.03\]:hover,
+html.light .hover\:bg-white\/\[0\.04\]:hover,
+html.light .hover\:bg-white\/\[0\.05\]:hover {
+  background-color: rgba(15, 23, 42, 0.04) !important;
+}
+
+html.light .bg-white.text-\[\#0a0e17\] {
+  background-color: #0f172a !important;
+  color: #ffffff !important;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background-color: var(--qz-bg);
+  color: var(--qz-text);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Leaflet map tile & control compatibility with Tailwind v4 */
+.leaflet-container {
+  background: #0f172a;
+  font-family: var(--font-sans);
+  width: 100%;
+  height: 100%;
+}
+
+.leaflet-container img,
+.leaflet-tile {
+  max-width: none !important;
+  max-height: none !important;
+}
+
+.leaflet-control-attribution {
+  background: rgba(10, 14, 23, 0.65) !important;
+  color: #cbd5e1 !important;
+  font-size: 9px !important;
+  border-top-right-radius: 8px;
+  padding: 2px 7px !important;
+}
+
+.leaflet-control-attribution a {
+  color: #7dd3fc !important;
+}
+
+.leaflet-attribution-flag {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.leaflet-tooltip {
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.leaflet-tooltip-top:before {
+  border-top-color: rgba(15, 23, 42, 0.94);
+}
+
+/* Keep full-screen map dark glass controls readable even when app is in light theme */
+html.light .qz-map-scope .bg-\[\#060a12\],
+html.light .qz-map-scope .bg-\[\#080d17\],
+html.light .qz-map-scope .bg-\[\#0a0e17\],
+html.light .qz-map-scope .bg-\[\#0d1321\]\/95,
+html.light .qz-map-scope .bg-\[\#0d1321\]\/98,
+html.light .qz-map-scope .bg-\[\#0f1523\]\/98 {
+  background-color: #0d1321 !important;
+  color: #f8fafc !important;
+}
+
+html.light .qz-map-scope .text-white {
+  color: #ffffff !important;
+}
+
+html.light .qz-map-scope .text-\[\#e2e8f0\],
+html.light .qz-map-scope .text-\[\#cbd5e1\] {
+  color: #cbd5e1 !important;
+}
+
+html.light .qz-map-scope .text-\[\#94a3b8\],
+html.light .qz-map-scope .text-\[\#8b95a7\],
+html.light .qz-map-scope .text-\[\#6f7b91\] {
+  color: #94a3b8 !important;
+}
+
+html.light .qz-map-scope .border-white\/\[0\.06\],
+html.light .qz-map-scope .border-white\/\[0\.07\],
+html.light .qz-map-scope .border-white\/\[0\.08\],
+html.light .qz-map-scope .border-white\/\[0\.09\],
+html.light .qz-map-scope .border-white\/10,
+html.light .qz-map-scope .border-white\/12,
+html.light .qz-map-scope .border-white\/14,
+html.light .qz-map-scope .border-white\/15,
+html.light .qz-map-scope .border-white\/18 {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+.qz-sat-grid {
+  background-image:
+    linear-gradient(to right, rgba(56, 189, 248, 0.12) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.12) 1px, transparent 1px);
+  background-size: 96px 96px;
+}
+
+.leaflet-control-scale-line {
+  background: rgba(8, 13, 23, 0.78) !important;
+  border: 1.5px solid rgba(56, 189, 248, 0.65) !important;
+  border-top: none !important;
+  color: #e2e8f0 !important;
+  font-family: var(--font-mono) !important;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  padding: 1px 6px !important;
+}
+
+@keyframes qzGpsPulse {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.65;
+  }
+  70% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+.qz-gps-pulse-ring {
+  animation: qzGpsPulse 2s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes qzFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.qz-page-enter {
+  animation: qzFadeIn 190ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes qzKenBurns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.06) translate3d(-1.2%, -0.8%, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.qz-ambient-play {
+  animation: qzKenBurns 18s ease-in-out infinite;
+}
+
+.qz-ambient-paused {
+  animation-play-state: paused;
+}
+
+@keyframes qzSpinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.qz-spin-slow {
+  animation: qzSpinSlow 8s linear infinite;
+}
+
+.qz-logo-gradient {
+  background: linear-gradient(135deg, #22d3ee 0%, #0ea5e9 46%, #2563eb 100%);
+}
+
+.qz-banner-gradient {
+  background: linear-gradient(125deg, #1d4ed8 0%, #0284c7 48%, #06b6d4 100%);
+}
+
+.qz-blue-btn {
+  background: linear-gradient(180deg, #3382ff 0%, #2563eb 100%);
+}
+
+.qz-blue-btn:hover {
+  background: linear-gradient(180deg, #428eff 0%, #1d4ed8 100%);
+}
+
+/* Blue range scrubber */
+input[type="range"].qz-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].qz-range::-webkit-slider-runnable-track {
+  height: 3px;
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+}
+
+input[type="range"].qz-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4.5px;
+  border-radius: 999px;
+  background: #2f7cf6;
+  border: 2px solid #ffffff;
+}
+
+input[type="range"].qz-range::-moz-range-track {
+  height: 3px;
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+}
+
+input[type="range"].qz-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #2f7cf6;
+  border: 2px solid #ffffff;
+}
+
+.qz-cv-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 280px;
+}
+
+@keyframes qzRobotPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.04);
+    opacity: 0.9;
+  }
+}
+
+.qz-robot-pulse {
+  animation: qzRobotPulse 1.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes qzWaveBar {
+  0%,
+  100% {
+    height: 8px;
+  }
+  50% {
+    height: 26px;
+  }
+}
+
+.qz-wave-bar {
+  height: 12px;
+  animation: qzWaveBar 0.75s ease-in-out infinite;
+  will-change: height;
+}
+
+/* ==========================================================
+   Qaimzəki Weather Radar — Doppler Meteorological Visuals
+   (Strictly Rain, Snow, Lightning)
+   ========================================================== */
+@keyframes qzRadarRipple {
+  0% {
+    transform: scale(0.45);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+@keyframes qzRadarSnowShimmer {
+  0%,
+  100% {
+    transform: scale(0.95);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes qzRadarLightningFlash {
+  0%,
+  82%,
+  100% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  86% {
+    transform: scale(1.38);
+    opacity: 0.95;
+  }
+  92% {
+    transform: scale(1.18);
+    opacity: 0.65;
+  }
+  96% {
+    transform: scale(1.52);
+    opacity: 0.9;
+  }
+}
+
+.qz-radar-cell-wrap {
+  background: transparent !important;
+  border: none !important;
+}
+
+.qz-radar-rain-cell {
+  position: relative;
+  border-radius: 9999px;
+  pointer-events: auto;
+  will-change: transform, opacity;
+  filter: blur(0.4px);
+}
+
+.qz-radar-rain-light {
+  background: radial-gradient(
+    circle,
+    rgba(56, 189, 248, 0.56) 0%,
+    rgba(14, 165, 233, 0.34) 44%,
+    rgba(56, 189, 248, 0.08) 74%,
+    transparent 100%
+  );
+}
+
+.qz-radar-rain-moderate {
+  background: radial-gradient(
+    circle,
+    rgba(14, 165, 233, 0.72) 0%,
+    rgba(2, 132, 199, 0.48) 38%,
+    rgba(56, 189, 248, 0.16) 68%,
+    transparent 100%
+  );
+}
+
+.qz-radar-rain-heavy {
+  background: radial-gradient(
+    circle,
+    rgba(56, 189, 248, 0.85) 0%,
+    rgba(37, 99, 235, 0.66) 32%,
+    rgba(3, 105, 161, 0.34) 62%,
+    transparent 100%
+  );
+  box-shadow: 0 0 22px rgba(14, 165, 233, 0.35);
+}
+
+.qz-radar-rain-ripple {
+  position: absolute;
+  inset: 14%;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(125, 211, 252, 0.65);
+  animation: qzRadarRipple 2.4s ease-out infinite;
+  pointer-events: none;
+}
+
+.qz-radar-snow-cell {
+  position: relative;
+  border-radius: 9999px;
+  pointer-events: auto;
+  will-change: transform, opacity;
+  animation: qzRadarSnowShimmer 3.8s ease-in-out infinite;
+}
+
+.qz-radar-snow-light {
+  background: radial-gradient(
+    circle,
+    rgba(240, 249, 255, 0.62) 0%,
+    rgba(186, 230, 253, 0.34) 46%,
+    rgba(186, 230, 253, 0.06) 76%,
+    transparent 100%
+  );
+}
+
+.qz-radar-snow-moderate {
+  background: radial-gradient(
+    circle,
+    rgba(248, 250, 252, 0.78) 0%,
+    rgba(186, 230, 253, 0.48) 42%,
+    rgba(125, 211, 252, 0.14) 72%,
+    transparent 100%
+  );
+}
+
+.qz-radar-snow-heavy {
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.88) 0%,
+    rgba(186, 230, 253, 0.62) 38%,
+    rgba(56, 189, 248, 0.22) 70%,
+    transparent 100%
+  );
+  box-shadow: 0 0 24px rgba(224, 242, 254, 0.42);
+}
+
+.qz-radar-lightning-halo {
+  position: relative;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle,
+    rgba(250, 204, 21, 0.58) 0%,
+    rgba(245, 158, 11, 0.28) 45%,
+    rgba(168, 85, 247, 0.12) 72%,
+    transparent 100%
+  );
+}
+
+.qz-radar-lightning-ring {
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  border: 2px solid rgba(250, 204, 21, 0.8);
+  animation: qzRadarLightningFlash 2.2s ease-out infinite;
+  pointer-events: none;
+}
+
+.qz-radar-lightning-ring-delay {
+  position: absolute;
+  inset: -12px;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(253, 224, 71, 0.5);
+  animation: qzRadarRipple 2.4s ease-out 0.6s infinite;
+  pointer-events: none;
+}
+
+/* Dark sleek slider track for 30-day radar timeline */
+input[type="range"].qz-radar-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].qz-radar-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.35) 0%,
+    rgba(56, 189, 248, 0.55) 50%,
+    rgba(14, 165, 233, 0.72) 100%
+  );
+}
+
+input[type="range"].qz-radar-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 9999px;
+  background: #38bdf8;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.75);
+}
+
+input[type="range"].qz-radar-range::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.35) 0%,
+    rgba(56, 189, 248, 0.55) 50%,
+    rgba(14, 165, 233, 0.72) 100%
+  );
+}
+
+input[type="range"].qz-radar-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #38bdf8;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.75);
+}
+
+/* ==========================================================
+   U xəritə — 3D Cartographic System
+   ========================================================== */
+.az-map-bg-atlas {
+  background:
+    radial-gradient(ellipse 68% 62% at 50% 48%, rgba(20, 68, 84, 0.45) 0%, rgba(7, 22, 36, 0.92) 55%, #050d18 100%) !important;
+}
+
+.az-map-bg-night {
+  background:
+    radial-gradient(ellipse 65% 58% at 50% 48%, rgba(30, 34, 58, 0.52) 0%, #070a14 62%, #04060d 100%) !important;
+}
+
+.az-map-bg-relief {
+  background:
+    radial-gradient(ellipse 75% 65% at 50% 50%, #e7dec7 0%, #d4c9ad 65%, #bfb59b 100%) !important;
+}
+
+@keyframes azAmbientGlow {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.az-border-glow {
+  filter: drop-shadow(0 0 12px rgba(72, 198, 224, 0.48));
+  animation: azAmbientGlow 5.5s ease-in-out infinite;
+}
+
+.az-border-glow-night {
+  filter: drop-shadow(0 0 14px rgba(245, 185, 81, 0.52));
+  animation: azAmbientGlow 5.5s ease-in-out infinite;
+}
+
+.az-city-icon-wrap {
+  background: transparent !important;
+  border: none !important;
+}
+
+.az-city-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.az-city-label:hover {
+  transform: translate(-50%, -50%) scale(1.08);
+}
+
+.az-city-text-dark {
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  color: #f1f5f9;
+  text-shadow:
+    0 1px 4px rgba(2, 8, 18, 0.96),
+    0 0 10px rgba(2, 8, 18, 0.85),
+    0 0 2px rgba(2, 8, 18, 1);
+  letter-spacing: 0.01em;
+}
+
+.az-city-text-night {
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  color: #fef3c7;
+  text-shadow:
+    0 1px 4px rgba(0, 0, 0, 0.95),
+    0 0 12px rgba(245, 158, 11, 0.55);
+  letter-spacing: 0.015em;
+}
+
+.az-city-text-light {
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  color: #1e293b;
+  text-shadow:
+    0 0 5px rgba(255, 252, 240, 0.95),
+    0 0 10px rgba(255, 252, 240, 0.9),
+    0 1px 1px rgba(255, 255, 255, 0.95);
+  letter-spacing: 0.01em;
+}
+
+.az-water-label {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-style: italic;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.az-country-title {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-weight: 700;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.az-neighbor-label {
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.az-peak-wrap {
+  background: transparent !important;
+  border: none !important;
+}
+
+.az-peak-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  font-size: 9.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transform: translate(-50%, -50%);
+}
+
+@keyframes azDashFlow {
+  from {
+    stroke-dashoffset: 36;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.az-river-flow {
+  animation: azDashFlow 4.2s linear infinite;
+}
+
+.az-victory-flow {
+  animation: azDashFlow 2.6s linear infinite;
+  filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.72));
+}
+
+.az-graticule-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 8.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .az-border-glow,
+  .az-border-glow-night,
+  .az-river-flow,
+  .az-victory-flow,
+  .u-map-gps-pulse,
+  .qz-radar-rain-ripple,
+  .qz-radar-snow-cell,
+  .qz-radar-lightning-ring,
+  .qz-radar-lightning-ring-delay {
+    animation: none !important;
+  }
+}
+
+/* U xəritə — MapLibre GL monochrome overrides */
+.u-map-container .maplibregl-ctrl-attrib {
+  background: rgba(7, 8, 10, 0.62) !important;
+  color: rgba(212, 216, 223, 0.72) !important;
+  font-size: 9px !important;
+  padding: 2px 6px !important;
+  border-radius: 6px !important;
+  backdrop-filter: blur(8px);
+}
+.u-map-container .maplibregl-ctrl-attrib a {
+  color: rgba(248, 250, 252, 0.85) !important;
+}
+.u-map-container .maplibregl-ctrl-bottom-right {
+  right: 8px;
+  bottom: 4px;
+}
+.u-map-container .maplibregl-ctrl-bottom-left {
+  left: 8px;
+  bottom: 4px;
+}
+.u-map-container .maplibregl-ctrl-logo {
+  display: none !important;
+}
+.u-map-container .maplibregl-popup-content {
+  background: rgba(11, 13, 16, 0.94);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  padding: 8px 10px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+}
+.u-map-container .maplibregl-popup-tip {
+  border-top-color: rgba(11, 13, 16, 0.94);
+}
+@keyframes uMapGpsPulse {
+  0% {
+    transform: scale(0.8);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+.u-map-gps-pulse {
+  animation: uMapGpsPulse 2.1s ease-out infinite;
+}
+.u-map-scroll::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+.u-map-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 9999px;
+}
+
+

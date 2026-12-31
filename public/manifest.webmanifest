@@ -1,0 +1,23 @@
+{
+  "name": "ismutfagat",
+  "short_name": "ismutfagat",
+  "description": "Video, Shorts və söhbət hamısı bir tətbiqdə.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a0e17",
+  "theme_color": "#0a0e17",
+  "icons": [
+    {
+      "src": "/assets/qaimzeki-icon.png?v=2",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg?v=2",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

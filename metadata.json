@@ -1,0 +1,6 @@
+{
+  "name": "ismutfagat",
+  "description": "A minimal black, white, and silver social media platform combining long-form videos, vertical shorts, profiles with 24-hour stories, private messaging with voice notes, and creator channels.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
