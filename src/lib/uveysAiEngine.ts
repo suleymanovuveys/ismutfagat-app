@@ -686,13 +686,13 @@ export function runSystemDiagnostics(args: {
         targetId: v.id,
       });
     }
-    const maxSec = v.kind === 'long' ? 18000 : 300;
+    const maxSec = v.kind === 'long' ? 10800 : 600;
     if (!v.durationSec || v.durationSec <= 0 || v.durationSec > maxSec) {
       issues.push({
         id: `diag_dur_${v.id}`,
         severity: 'warning',
         title: `Səhv video müddəti: ${v.title.slice(0, 32)}`,
-        detail: `Müddət icazə verilən aralığından (${v.kind === 'long' ? '5 saat' : '5 dəq'}) kənardadır.`,
+        detail: `Müddət icazə verilən aralığından (${v.kind === 'long' ? '3 saat' : '10 dəq'}) kənardadır.`,
         fixable: false,
         fixType: 'invalid_video_duration',
         targetId: v.id,
@@ -2349,7 +2349,7 @@ export function answerUveysQuestion(
   if (/(video.*yukle|shorts yukle|upload|tam ekran|fullscreen|video.*redakte)/.test(q)) {
     return {
       badge: 'ismutfagat Bələdçi',
-      text: `• **Uzun video (5 saatadək):** Alt menyuda **+** → Video yüklə\n• **Shorts (5 dəqiqəyədək):** Alt menyuda **+** → Shorts çək\n• **Tam ekran:** Videoda tam ekran düyməsi və ya klaviaturada **F**\n• **Redaktə/Sil:** Öz kanalında videonun yanındakı düymələrdən`,
+      text: `• **Uzun video (3 saatadək):** Alt menyuda **+** → Video yüklə\n• **Shorts (10 dəqiqəyədək):** Alt menyuda **+** → Shorts çək\n• **Tam ekran:** Videoda tam ekran düyməsi və ya klaviaturada **F**\n• **Redaktə/Sil:** Öz kanalında videonun yanındakı düymələrdən`,
       nextMemory: { lastTopic: 'youtube_growth' },
     };
   }

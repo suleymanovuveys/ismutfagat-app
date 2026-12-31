@@ -17,6 +17,8 @@ import {
   Minus,
   Mountain,
   Navigation,
+  Pause,
+  Play,
   Plus,
   Route,
   Satellite,
@@ -209,16 +211,26 @@ export const QaimzekiMapView: React.FC<QaimzekiMapViewProps> = ({
   const compassRef = useRef<HTMLSpanElement | null>(null);
   const is3DRef = useRef(true);
 
+  const droneRafRef = useRef<number | null>(null);
+  const droneTourRef = useRef(false);
+  const [droneTourActive, setDroneTourActive] = useState(false);
+
   const [theme, setTheme] = useState<UMapTheme>(() => {
     try {
       const saved = localStorage.getItem(THEME_KEY) as UMapTheme | null;
-      if (saved === 'obsidian' || saved === 'alabaster' || saved === 'relief' || saved === 'satellite') {
+      if (
+        saved === 'drone' ||
+        saved === 'obsidian' ||
+        saved === 'alabaster' ||
+        saved === 'relief' ||
+        saved === 'satellite'
+      ) {
         return saved;
       }
     } catch {
       // ignore
     }
-    return isDark ? 'obsidian' : 'alabaster';
+    return 'drone';
   });
 
   const [mapReady, setMapReady] = useState(false);
@@ -333,10 +345,10 @@ export const QaimzekiMapView: React.FC<QaimzekiMapViewProps> = ({
         map = new maplibregl.Map({
           container: containerRef.current,
           style,
-          center: AZ_COUNTRY.center,
-          zoom: AZ_COUNTRY.zoom,
-          pitch: AZ_COUNTRY.pitch,
-          bearing: 0,
+          center: [49.845, 40.366],
+          zoom: 14.9,
+          pitch: 62,
+          bearing: -28,
           maxPitch: 78,
           minZoom: 2,
           maxZoom: 19,
@@ -349,13 +361,35 @@ export const QaimzekiMapView: React.FC<QaimzekiMapViewProps> = ({
 
         mapRef.current = map;
 
+        const stopTourOnInteract = () => {
+          if (droneTourRef.current) {
+            droneTourRef.current = false;
+            if (droneRafRef.current !== null) {
+              cancelAnimationFrame(droneRafRef.current);
+              droneRafRef.current = null;
+            }
+            setDroneTourActive(false);
+          }
+        };
+        map.on('dragstart', stopTourOnInteract);
+        map.on('wheel', stopTourOnInteract);
+        map.on('touchstart', stopTourOnInteract);
+
         map.on('load', () => {
           if (!map || cancelled) return;
           syncOverlayLayers(map, themeRef.current);
           setMapReady(true);
 
-          // Fit full Azerbaijan territory (including Nakhchivan) comfortably on open
-          if (AZ_COUNTRY.bounds) {
+          // Launch directly into breathtaking Baku 3D Drone view (Flame Towers & Boulevard)
+          // Full Azerbaijan view stays 1 tap away via the 🇦🇿 button!
+          if (themeRef.current === 'drone') {
+            map.jumpTo({
+              center: [49.845, 40.366],
+              zoom: 14.9,
+              pitch: 62,
+              bearing: -28,
+            });
+          } else if (AZ_COUNTRY.bounds) {
             map.fitBounds(AZ_COUNTRY.bounds, {
               padding: { top: 82, bottom: 96, left: 26, right: 56 },
               pitch: 24,
@@ -482,6 +516,11 @@ export const QaimzekiMapView: React.FC<QaimzekiMapViewProps> = ({
 
     return () => {
       cancelled = true;
+      droneTourRef.current = false;
+      if (droneRafRef.current !== null) {
+        cancelAnimationFrame(droneRafRef.current);
+        droneRafRef.current = null;
+      }
       if (watchIdRef.current !== null && navigator.geolocation) {
         navigator.geolocation.clearWatch(watchIdRef.current);
       }
@@ -1242,99 +1281,76 @@ export const QaimzekiMapView: React.FC<QaimzekiMapViewProps> = ({
         </button>
       )}
 
-      {/* Right Edge Vertical 3D Spatial Controls */}
-      <div className="absolute right-3 top-[74px] z-20 flex flex-col gap-2">
-        <button
-          type="button"
-          onClick={handleToggle3D}
-          aria-label="3D / 2D keçid"
-          title={is3D ? '2D görünüşə keç' : '3D görünüşə keç'}
-          className={`w-11 h-11 rounded-2xl flex items-center justify-center text-[11px] font-extrabold tracking-tight cursor-pointer transition-all active:scale-95 ${
-            is3D ? `${btnPrimary} shadow-lg` : glassSurface
-          }`}
-        >
-          {is3D ? '3D' : '2D'}
-        </button>
+      {/* Right Edge Vertical 3D Spatial Controls (compact grouped pills) */}
+      <div className="absolute right-3 top-[68px] z-20 flex flex-col gap-2">
+        {/* Orientation pill: 3D/2D + Compass */}
+        <div className={`rounded-2xl overflow-hidden flex flex-col divide-y ${hairline} ${glassSurface}`}>
+          <button
+            type="button"
+            onClick={handleToggle3D}
+            aria-label="3D / 2D keçid"
+            title={is3D ? '2D görünüşə keç' : '3D görünüşə keç'}
+            className={`w-10 h-10 flex items-center justify-center text-[11px] font-extrabold tracking-tight cursor-pointer transition-colors ${
+              is3D ? btnPrimary : 'hover:opacity-80'
+            }`}
+          >
+            {is3D ? '3D' : '2D'}
+          </button>
+          <button
+            type="button"
+            onClick={handleResetNorth}
+            aria-label="Şimala döndər"
+            title="Kompas · Şimala döndər"
+            className="w-10 h-10 flex items-center justify-center cursor-pointer active:opacity-60"
+          >
+            <span ref={compassRef} className="inline-flex items-center justify-center will-change-transform">
+              <Compass className="w-[18px] h-[18px]" />
+            </span>
+          </button>
+        </div>
 
-        <button
-          type="button"
-          onClick={handleResetNorth}
-          aria-label="Şimala döndər"
-          title="Kompas · Şimala döndər"
-          className={`w-11 h-11 rounded-2xl flex items-center justify-center cursor-pointer transition-transform active:scale-95 ${glassSurface}`}
-        >
-          <span ref={compassRef} className="inline-flex items-center justify-center will-change-transform">
-            <Compass className="w-5 h-5" />
-          </span>
-        </button>
+        {/* Location pill: GPS + Full Azerbaijan */}
+        <div className={`rounded-2xl overflow-hidden flex flex-col divide-y ${hairline} ${glassSurface}`}>
+          <button
+            type="button"
+            onClick={handleLocateMe}
+            aria-label="Mənim məkanım"
+            title="GPS məkanım"
+            className="w-10 h-10 flex items-center justify-center cursor-pointer active:opacity-60"
+          >
+            {gpsBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <LocateFixed className="w-[18px] h-[18px]" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => flyToCountry(AZ_COUNTRY)}
+            aria-label="Azərbaycan görünüşü"
+            title="Bütün Azərbaycana qayıt"
+            className="w-10 h-10 flex items-center justify-center text-[15px] leading-none cursor-pointer active:opacity-60"
+          >
+            {AZ_COUNTRY.flag}
+          </button>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            if (!metroVisible) {
-              handleFocusBakuMetro();
-            } else {
-              setMetroVisible(false);
-              notify('Bakı Metrosu gizlədildi');
-            }
-          }}
-          aria-label="Bakı Metrosu"
-          title="Bakı Metrosu xətləri (27 stansiya)"
-          className={`w-11 h-11 rounded-2xl flex items-center justify-center cursor-pointer transition-all active:scale-95 ${
-            metroVisible ? btnPrimary : glassSurface
-          }`}
-        >
-          <TrainFront className="w-5 h-5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={handleLocateMe}
-          aria-label="Mənim məkanım"
-          title="GPS məkanım"
-          className={`w-11 h-11 rounded-2xl flex items-center justify-center cursor-pointer transition-transform active:scale-95 ${glassSurface}`}
-        >
-          {gpsBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <LocateFixed className="w-5 h-5" />}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => flyToCountry(AZ_COUNTRY)}
-          aria-label="Azərbaycan görünüşü"
-          title="Azərbaycana qayıt"
-          className={`w-11 h-11 rounded-2xl flex items-center justify-center text-base leading-none cursor-pointer transition-transform active:scale-95 ${glassSurface}`}
-        >
-          {AZ_COUNTRY.flag}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => void handleSwitchTheme(theme === 'satellite' ? (isDark ? 'obsidian' : 'alabaster') : 'satellite')}
-          aria-label="Peyk görünüşü"
-          title={theme === 'satellite' ? 'Xəritə rejiminə qayıt' : 'Peyk 3D rejiminə keç'}
-          className={`w-11 h-11 rounded-2xl flex items-center justify-center cursor-pointer transition-all active:scale-95 ${
-            theme === 'satellite' ? btnPrimary : glassSurface
-          }`}
-        >
-          <Satellite className="w-5 h-5" />
-        </button>
-
+        {/* Single Layers & Themes trigger */}
         <button
           type="button"
           onClick={() => setPanel(panel === 'layers' ? 'none' : 'layers')}
           aria-label="Qatlar və görünüş"
-          title="3D tema və qatlar"
-          className={`w-11 h-11 rounded-2xl flex items-center justify-center cursor-pointer transition-transform active:scale-95 ${glassSurface}`}
+          title="Dron 3D, Peyk, Metro və qatlar"
+          className={`w-10 h-10 rounded-2xl flex items-center justify-center cursor-pointer transition-colors active:scale-95 ${
+            panel === 'layers' ? btnPrimary : glassSurface
+          }`}
         >
-          <Layers className="w-5 h-5" />
+          <Layers className="w-[18px] h-[18px]" />
         </button>
 
+        {/* Compact Zoom pill */}
         <div className={`rounded-2xl overflow-hidden flex flex-col divide-y ${hairline} ${glassSurface}`}>
           <button
             type="button"
             onClick={() => handleZoom(1)}
             aria-label="Yaxınlaşdır"
-            className="w-11 h-10 flex items-center justify-center cursor-pointer active:opacity-60"
+            className="w-10 h-9 flex items-center justify-center cursor-pointer active:opacity-60"
           >
             <Plus className="w-4 h-4" />
           </button>
@@ -1342,23 +1358,87 @@ export const QaimzekiMapView: React.FC<QaimzekiMapViewProps> = ({
             type="button"
             onClick={() => handleZoom(-1)}
             aria-label="Uzaqlaşdır"
-            className="w-11 h-10 flex items-center justify-center cursor-pointer active:opacity-60"
+            className="w-10 h-9 flex items-center justify-center cursor-pointer active:opacity-60"
           >
             <Minus className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Bottom Compact Action Dock (Thumb-Zone Friendly) */}
+      {/* Bottom Compact Action Dock (5 balanced thumb-zone controls) */}
       <div className="absolute bottom-4 left-3 right-3 z-20 flex justify-center pointer-events-none">
-        <div className={`pointer-events-auto flex items-center gap-1 p-1.5 rounded-2xl ${glassSurface}`}>
+        <div className={`pointer-events-auto flex items-center gap-1 p-1.5 rounded-2xl shadow-xl ${glassSurface}`}>
+          <button
+            type="button"
+            onClick={() => {
+              if (panel === 'metro') {
+                setPanel('none');
+              } else {
+                handleFocusBakuMetro();
+                setSelectedPlace(null);
+                setSelectedStation(null);
+              }
+            }}
+            className={`min-h-[42px] px-2.5 sm:px-3.5 rounded-xl flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+              panel === 'metro' ? btnPrimary : 'hover:opacity-85'
+            }`}
+          >
+            <TrainFront className="w-4 h-4 shrink-0" />
+            <span>Metro</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const map = mapRef.current;
+              if (!map) return;
+              if (droneTourRef.current) {
+                droneTourRef.current = false;
+                if (droneRafRef.current !== null) {
+                  cancelAnimationFrame(droneRafRef.current);
+                  droneRafRef.current = null;
+                }
+                setDroneTourActive(false);
+                return;
+              }
+              setPanel('none');
+              setSelectedPlace(null);
+              setSelectedStation(null);
+              if (theme !== 'drone') {
+                void handleSwitchTheme('drone');
+              }
+              map.flyTo({
+                center: [49.845, 40.366],
+                zoom: 15.0,
+                pitch: 64,
+                duration: 850,
+              });
+              droneTourRef.current = true;
+              setDroneTourActive(true);
+              let lastTs = performance.now();
+              const step = (ts: number) => {
+                if (!droneTourRef.current || !mapRef.current) return;
+                const dt = Math.min(80, ts - lastTs);
+                lastTs = ts;
+                const nextBearing = (mapRef.current.getBearing() + dt * 0.014) % 360;
+                mapRef.current.setBearing(nextBearing);
+                droneRafRef.current = requestAnimationFrame(step);
+              };
+              droneRafRef.current = requestAnimationFrame(step);
+            }}
+            className={`min-h-[42px] px-2.5 sm:px-3.5 rounded-xl flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+              droneTourActive ? btnPrimary : 'hover:opacity-85'
+            }`}
+          >
+            {droneTourActive ? <Pause className="w-4 h-4 shrink-0" /> : <Play className="w-4 h-4 shrink-0" />}
+            <span>Dron</span>
+          </button>
+
           {(
             [
-              { id: 'metro', label: 'Metro', icon: TrainFront },
-              { id: 'nearby', label: 'Yaxınlıq', icon: Sparkles },
               { id: 'route', label: 'Marşrut', icon: Route },
+              { id: 'nearby', label: 'Yaxınlıq', icon: Sparkles },
               { id: 'markers', label: 'Marker', icon: Bookmark },
-              { id: 'countries', label: 'Ölkələr', icon: Globe2 },
             ] as const
           ).map(({ id, label, icon: Icon }) => {
             const active = panel === id;
@@ -1367,10 +1447,6 @@ export const QaimzekiMapView: React.FC<QaimzekiMapViewProps> = ({
                 key={id}
                 type="button"
                 onClick={() => {
-                  if (id === 'metro' && !active) {
-                    handleFocusBakuMetro();
-                    return;
-                  }
                   if (id === 'nearby' && !active && nearbyPlaces.length === 0) {
                     void runNearbySearch(nearbyCat);
                   }
@@ -1378,12 +1454,12 @@ export const QaimzekiMapView: React.FC<QaimzekiMapViewProps> = ({
                   setSelectedStation(null);
                   setPanel(active ? 'none' : id);
                 }}
-                className={`min-h-[42px] px-3 sm:px-3.5 rounded-xl flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                className={`min-h-[42px] px-2.5 sm:px-3.5 rounded-xl flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                   active ? btnPrimary : 'hover:opacity-85'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span className="hidden xs:inline sm:inline">{label}</span>
+                <span>{label}</span>
               </button>
             );
           })}
@@ -1933,7 +2009,7 @@ export const QaimzekiMapView: React.FC<QaimzekiMapViewProps> = ({
                     act ? (isLightUI ? 'border-black scale-[1.02]' : 'border-white scale-[1.02]') : hairline
                   }`}
                 >
-                  <div className="h-11 rounded-xl mb-1" style={{ background: tMeta.swatch }} />
+                  <div className="h-10 rounded-xl mb-1" style={{ background: tMeta.swatch }} />
                   <p className="text-[11px] font-semibold truncate">{tMeta.label}</p>
                 </button>
               );
@@ -1941,6 +2017,20 @@ export const QaimzekiMapView: React.FC<QaimzekiMapViewProps> = ({
           </div>
 
           <div className="space-y-2 text-xs">
+            <button
+              type="button"
+              onClick={() => void handleSwitchTheme(theme === 'satellite' ? 'drone' : 'satellite')}
+              className={`w-full min-h-[42px] px-3 rounded-xl flex items-center justify-between cursor-pointer ${btnGhost}`}
+            >
+              <span className="flex items-center gap-2 font-semibold">
+                <Satellite className="w-4 h-4" />
+                <span>Peyk 3D görünüş</span>
+              </span>
+              <span className={theme === 'satellite' ? 'font-bold' : subText}>
+                {theme === 'satellite' ? 'Aktiv' : 'Keç'}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={() => setTerrainEnabled((v) => !v)}

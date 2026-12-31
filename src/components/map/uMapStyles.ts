@@ -5,7 +5,7 @@ import {
   buildMetroStationsGeoJSON,
 } from './bakuMetroData';
 
-export type UMapTheme = 'obsidian' | 'alabaster' | 'relief' | 'satellite';
+export type UMapTheme = 'drone' | 'obsidian' | 'alabaster' | 'relief' | 'satellite';
 
 export interface UMapThemeMeta {
   id: UMapTheme;
@@ -16,6 +16,13 @@ export interface UMapThemeMeta {
 }
 
 export const U_MAP_THEMES: Record<UMapTheme, UMapThemeMeta> = {
+  drone: {
+    id: 'drone',
+    label: 'Bakı Dron 3D',
+    desc: 'Real peyk + 3D binalar və Bakı abidələri',
+    styleUrl: 'internal:drone',
+    swatch: 'linear-gradient(135deg,#0c2135 0%,#1f4b6e 48%,#c4b59d 100%)',
+  },
   obsidian: {
     id: 'obsidian',
     label: 'Gecə 3D',
@@ -109,7 +116,69 @@ function buildSatelliteStyle(): StyleSpecification {
   };
 }
 
+function buildDroneStyle(): StyleSpecification {
+  return {
+    version: 8,
+    name: 'U xəritə Bakı Dron 3D',
+    glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+    sources: {
+      'esri-world-imagery': {
+        type: 'raster',
+        tiles: [
+          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        ],
+        tileSize: 256,
+        maxzoom: 19,
+        attribution: 'Esri, Maxar, Earthstar Geographics, OpenFreeMap',
+      },
+      openmaptiles: {
+        type: 'vector',
+        url: 'https://tiles.openfreemap.org/planet',
+      },
+      'esri-world-labels': {
+        type: 'raster',
+        tiles: [
+          'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        ],
+        tileSize: 256,
+        maxzoom: 19,
+      },
+    },
+    layers: [
+      {
+        id: 'u-drone-bg',
+        type: 'background',
+        paint: { 'background-color': '#08131f' },
+      },
+      {
+        id: 'u-drone-imagery',
+        type: 'raster',
+        source: 'esri-world-imagery',
+        paint: {
+          'raster-opacity': 1,
+          'raster-contrast': 0.08,
+          'raster-saturation': 0.06,
+          'raster-fade-duration': 180,
+        },
+      },
+      {
+        id: 'u-drone-labels',
+        type: 'raster',
+        source: 'esri-world-labels',
+        maxzoom: 14,
+        paint: {
+          'raster-opacity': 0.72,
+          'raster-fade-duration': 180,
+        },
+      },
+    ],
+  };
+}
+
 export async function fetchBaseStyle(theme: UMapTheme): Promise<StyleSpecification> {
+  if (theme === 'drone') {
+    return buildDroneStyle();
+  }
   if (theme === 'satellite') {
     return buildSatelliteStyle();
   }
@@ -148,7 +217,8 @@ export function applyUMapIdentity(
   }
 
   // Smooth monochrome hillshade layer for mountain depth (skip heavy shadow tint on real satellite)
-  const isSatellite = theme === 'satellite';
+  const isDrone = theme === 'drone';
+  const isSatellite = theme === 'satellite' || isDrone;
   if (!isSatellite) {
     if (!map.getLayer('u-hillshade')) {
       const firstSymbol = findFirstSymbolLayerId(map);
@@ -180,7 +250,7 @@ export function applyUMapIdentity(
     try {
       map.setTerrain({
         source: 'u-terrain-dem',
-        exaggeration: isRelief ? 1.65 : isSatellite ? 1.45 : 1.15,
+        exaggeration: isRelief ? 1.65 : isSatellite ? 1.4 : 1.15,
       });
     } catch {
       // Some software WebGL contexts restrict terrain mesh compilation
@@ -189,15 +259,15 @@ export function applyUMapIdentity(
     map.setTerrain(null);
   }
 
-  // 2. Crisp atmospheric sky/horizon for 3D depth
+  // 2. Crisp atmospheric sky/horizon for drone & 3D depth
   try {
     map.setSky({
-      'sky-color': isLight ? '#d8e0e9' : '#050608',
-      'sky-horizon-blend': 0.5,
-      'horizon-color': isLight ? '#e8edf2' : '#141922',
-      'horizon-fog-blend': 0.5,
-      'fog-color': isLight ? '#e8edf2' : '#090b0f',
-      'fog-ground-blend': 0.5,
+      'sky-color': isDrone ? '#173859' : isLight ? '#d8e0e9' : '#050608',
+      'sky-horizon-blend': isDrone ? 0.58 : 0.5,
+      'horizon-color': isDrone ? '#b9c9d8' : isLight ? '#e8edf2' : '#141922',
+      'horizon-fog-blend': isDrone ? 0.48 : 0.5,
+      'fog-color': isDrone ? '#9db4c7' : isLight ? '#e8edf2' : '#090b0f',
+      'fog-ground-blend': isDrone ? 0.35 : 0.5,
     });
   } catch {
     // older GPU ignore
@@ -223,9 +293,27 @@ export function applyUMapIdentity(
         'source-layer': 'building',
         filter: ['all', ['!=', ['get', 'hide_3d'], true]],
         type: 'fill-extrusion',
-        minzoom: 12.2,
+        minzoom: isDrone ? 11.8 : 12.2,
         paint: {
-          'fill-extrusion-color': isLight
+          'fill-extrusion-color': isDrone
+            ? [
+                'interpolate',
+                ['linear'],
+                ['coalesce', ['get', 'render_height'], 10],
+                0,
+                '#d7cbb8',
+                16,
+                '#cbbda6',
+                34,
+                '#b5c0c9',
+                70,
+                '#7e95ad',
+                130,
+                '#4e6f91',
+                200,
+                '#345170',
+              ]
+            : isLight
             ? [
                 'interpolate',
                 ['linear'],
@@ -258,27 +346,232 @@ export function applyUMapIdentity(
             'interpolate',
             ['linear'],
             ['zoom'],
-            12.2,
+            isDrone ? 11.8 : 12.2,
             0,
-            13.2,
+            isDrone ? 13.0 : 13.2,
             ['coalesce', ['get', 'render_height'], 10],
           ],
           'fill-extrusion-base': [
             'interpolate',
             ['linear'],
             ['zoom'],
-            12.2,
+            isDrone ? 11.8 : 12.2,
             0,
-            13.2,
+            isDrone ? 13.0 : 13.2,
             ['coalesce', ['get', 'render_min_height'], 0],
           ],
-          'fill-extrusion-opacity': 0.88,
+          'fill-extrusion-opacity': isDrone ? 0.9 : 0.88,
           'fill-extrusion-vertical-gradient': true,
         },
       },
       labelAnchor
     );
   }
+
+  // 4. Add iconic Baku architectural 3D landmark towers for drone realism
+  attachBakuDroneLandmarks(map);
+}
+
+function makeCirclePolygon(lng: number, lat: number, radiusM: number, sides = 16): [number, number][] {
+  const pts: [number, number][] = [];
+  const dLat = radiusM / 111320;
+  const dLng = radiusM / (111320 * Math.cos((lat * Math.PI) / 180));
+  for (let i = 0; i <= sides; i++) {
+    const a = (i / sides) * Math.PI * 2;
+    pts.push([lng + Math.cos(a) * dLng, lat + Math.sin(a) * dLat]);
+  }
+  return pts;
+}
+
+function makeRectPolygon(
+  lng: number,
+  lat: number,
+  halfW: number,
+  halfH: number,
+  angleDeg = 0
+): [number, number][] {
+  const rad = (angleDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const latScale = 111320;
+  const lngScale = 111320 * Math.cos((lat * Math.PI) / 180);
+  const corners = [
+    [-halfW, -halfH],
+    [halfW, -halfH],
+    [halfW, halfH],
+    [-halfW, halfH],
+    [-halfW, -halfH],
+  ];
+  return corners.map(([x, y]) => {
+    const rx = x * cos - y * sin;
+    const ry = x * sin + y * cos;
+    return [lng + rx / lngScale, lat + ry / latScale];
+  });
+}
+
+function attachBakuDroneLandmarks(map: maplibregl.Map) {
+  if (!map.getStyle()) return;
+  if (map.getSource('u-baku-landmarks')) return;
+
+  const landmarks: Array<{
+    name: string;
+    height: number;
+    color: string;
+    center: [number, number];
+    ring: [number, number][];
+  }> = [
+    // Alov Qüllələri (Flame Towers) — 3 iconic towers on Baku skyline ridge
+    {
+      name: 'Alov Qülləsi I',
+      height: 182,
+      color: '#1e426e',
+      center: [49.82665, 40.35965],
+      ring: makeCirclePolygon(49.82665, 40.35965, 22, 12),
+    },
+    {
+      name: 'Alov Qülləsi II',
+      height: 165,
+      color: '#255285',
+      center: [49.82735, 40.36005],
+      ring: makeCirclePolygon(49.82735, 40.36005, 19, 12),
+    },
+    {
+      name: 'Alov Qülləsi III',
+      height: 161,
+      color: '#1b3b61',
+      center: [49.82715, 40.3591],
+      ring: makeCirclePolygon(49.82715, 40.3591, 18, 12),
+    },
+    // Qız Qalası (Maiden Tower)
+    {
+      name: 'Qız Qalası',
+      height: 30,
+      color: '#d6bc92',
+      center: [49.8372, 40.3661],
+      ring: makeCirclePolygon(49.8372, 40.3661, 14, 18),
+    },
+    // Bakı Kristal Zalı (Crystal Hall)
+    {
+      name: 'Kristal Zal',
+      height: 34,
+      color: '#9db1c4',
+      center: [49.8492, 40.3441],
+      ring: makeCirclePolygon(49.8492, 40.3441, 76, 8),
+    },
+    // Heydər Əliyev Mərkəzi
+    {
+      name: 'Heydər Əliyev Mərkəzi',
+      height: 57,
+      color: '#f1f3f5',
+      center: [49.8678, 40.3958],
+      ring: makeRectPolygon(49.8678, 40.3958, 62, 34, -22),
+    },
+    // SOCAR Tower
+    {
+      name: 'SOCAR Tower',
+      height: 209,
+      color: '#2c5b8c',
+      center: [49.8742, 40.3976],
+      ring: makeRectPolygon(49.8742, 40.3976, 26, 18, 15),
+    },
+    // Port Baku Towers
+    {
+      name: 'Port Baku Tower I',
+      height: 145,
+      color: '#889bb0',
+      center: [49.8603, 40.3765],
+      ring: makeRectPolygon(49.8603, 40.3765, 22, 16, -32),
+    },
+    {
+      name: 'Port Baku Tower II',
+      height: 120,
+      color: '#94a7ba',
+      center: [49.8594, 40.3769],
+      ring: makeRectPolygon(49.8594, 40.3769, 20, 15, -32),
+    },
+    // Crescent Tower
+    {
+      name: 'Crescent Tower',
+      height: 166,
+      color: '#5c84ad',
+      center: [49.8576, 40.3736],
+      ring: makeRectPolygon(49.8576, 40.3736, 28, 15, -38),
+    },
+    // Bakı TV Qülləsi
+    {
+      name: 'Bakı TV Qülləsi',
+      height: 310,
+      color: '#c8d2dc',
+      center: [49.8235, 40.3511],
+      ring: makeCirclePolygon(49.8235, 40.3511, 13, 14),
+    },
+  ];
+
+  map.addSource('u-baku-landmarks', {
+    type: 'geojson',
+    data: {
+      type: 'FeatureCollection',
+      features: landmarks.map((l) => ({
+        type: 'Feature',
+        properties: { name: l.name, height: l.height, color: l.color },
+        geometry: { type: 'Polygon', coordinates: [l.ring] },
+      })),
+    },
+  });
+
+  map.addSource('u-baku-landmark-labels', {
+    type: 'geojson',
+    data: {
+      type: 'FeatureCollection',
+      features: landmarks.map((l) => ({
+        type: 'Feature',
+        properties: { name: l.name },
+        geometry: { type: 'Point', coordinates: l.center },
+      })),
+    },
+  });
+
+  map.addLayer({
+    id: 'u-baku-landmarks-3d',
+    type: 'fill-extrusion',
+    source: 'u-baku-landmarks',
+    minzoom: 11,
+    paint: {
+      'fill-extrusion-color': ['get', 'color'],
+      'fill-extrusion-height': [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        11,
+        0,
+        12.4,
+        ['get', 'height'],
+      ],
+      'fill-extrusion-base': 0,
+      'fill-extrusion-opacity': 0.96,
+      'fill-extrusion-vertical-gradient': true,
+    },
+  });
+
+  map.addLayer({
+    id: 'u-baku-landmarks-label',
+    type: 'symbol',
+    source: 'u-baku-landmark-labels',
+    minzoom: 12.2,
+    layout: {
+      'text-field': ['get', 'name'],
+      'text-font': ['Noto Sans Regular'],
+      'text-size': 11,
+      'text-offset': [0, -0.8],
+      'text-anchor': 'bottom',
+      'text-optional': true,
+    },
+    paint: {
+      'text-color': '#ffffff',
+      'text-halo-color': 'rgba(7,12,20,0.9)',
+      'text-halo-width': 1.8,
+    },
+  });
 }
 
 /**

@@ -3,14 +3,20 @@ import {
   AlertTriangle,
   ArrowLeft,
   Ban,
+  BookOpen,
   CalendarClock,
   Check,
   CheckCircle2,
+  Code2,
   Copy,
   Crown,
+  Film,
   Globe,
   Image as ImageIcon,
+  Languages,
   MessageSquare,
+  Mic,
+  MicOff,
   Plus,
   Search,
   Send,
@@ -18,6 +24,8 @@ import {
   Sparkles,
   Trash2,
   Video,
+  Volume2,
+  VolumeX,
   Wrench,
   X,
 } from 'lucide-react';
@@ -66,6 +74,7 @@ import { Avatar } from './Avatar';
 import { InlineGeneratedImageCard, InlinePhotoEditorCard } from './UveysInlineImageCards';
 import { UveysAILogo } from './UveysAILogo';
 import { UveysVideoCallModal } from './UveysVideoCallModal';
+import { UveysVideoStudioModal } from './UveysVideoStudioModal';
 
 interface UveysAIViewProps {
   currentUser: PublicProfile | null;
@@ -155,6 +164,52 @@ function renderInlineMarkdown(text: string): React.ReactNode {
   });
 }
 
+const CodeBlockCard: React.FC<{ codeLang: string; codeBody: string }> = ({
+  codeLang,
+  codeBody,
+}) => {
+  const [copied, setCopied] = useState(false);
+  const cleanCode = codeBody.replace(/\n$/, '');
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(cleanCode);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1400);
+    } catch {
+      // ignore
+    }
+  };
+  return (
+    <div className="my-2 rounded-xl overflow-hidden bg-[#0a0f1c] border border-white/[0.09] text-left">
+      <div className="px-3 py-1.5 bg-white/[0.04] border-b border-white/[0.06] flex items-center justify-between gap-2">
+        <span className="text-[10px] font-mono uppercase tracking-wider text-[#94a3b8]">
+          {codeLang || 'kod'}
+        </span>
+        <button
+          type="button"
+          onClick={handleCopyCode}
+          className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#cbd5e1] hover:text-white cursor-pointer"
+        >
+          {copied ? (
+            <>
+              <Check className="w-3 h-3 text-emerald-400" />
+              <span className="text-emerald-400">Kopyalandı</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-3 h-3" />
+              <span>Kopyala</span>
+            </>
+          )}
+        </button>
+      </div>
+      <pre className="p-3 overflow-x-auto text-[12px] leading-relaxed font-mono text-[#e2e8f0]">
+        <code>{cleanCode}</code>
+      </pre>
+    </div>
+  );
+};
+
 function renderRichText(text: string): React.ReactNode {
   const normalized = text.replace(/\r\n/g, '\n');
   const blocks = normalized.split(/(```[\w-]*\n[\s\S]*?```)/g);
@@ -164,21 +219,7 @@ function renderRichText(text: string): React.ReactNode {
       const newlineIdx = inner.indexOf('\n');
       const codeLang = newlineIdx > -1 ? inner.slice(0, newlineIdx).trim() : '';
       const codeBody = newlineIdx > -1 ? inner.slice(newlineIdx + 1) : inner;
-      return (
-        <div
-          key={`code_${bIdx}`}
-          className="my-2 rounded-xl overflow-hidden bg-[#0a0f1c] border border-white/[0.09] text-left"
-        >
-          {codeLang && (
-            <div className="px-3 py-1 bg-white/[0.04] border-b border-white/[0.06] text-[10px] font-mono uppercase tracking-wider text-[#94a3b8]">
-              {codeLang}
-            </div>
-          )}
-          <pre className="p-3 overflow-x-auto text-[12px] leading-relaxed font-mono text-[#e2e8f0]">
-            <code>{codeBody.replace(/\n$/, '')}</code>
-          </pre>
-        </div>
-      );
+      return <CodeBlockCard key={`code_${bIdx}`} codeLang={codeLang} codeBody={codeBody} />;
     }
 
     const lines = block.split('\n');
@@ -304,6 +345,11 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
 }) => {
   const [showPro, setShowPro] = useState(false);
   const [showVideoCall, setShowVideoCall] = useState(false);
+  const [showVideoStudio, setShowVideoStudio] = useState(false);
+  const [aiMode, setAiMode] = useState<'general' | 'code' | 'script' | 'translate' | 'study'>('general');
+  const [listeningVoice, setListeningVoice] = useState(false);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const speechRecRef = useRef<{ stop?: () => void } | null>(null);
   const [input, setInput] = useState('');
   const [thinking, setThinking] = useState(false);
   const [loadingMode, setLoadingMode] = useState<'idle' | 'chat' | 'search'>('idle');
@@ -631,8 +677,18 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
     try {
       const canCallServerChat = Date.now() >= serverChatCooldownUntilRef.current;
       if (canCallServerChat) {
+        const modePrefix =
+          aiMode === 'code'
+            ? '[Kod Köməkçisi rejimi: təmiz, izahlı və işlək kod yaz] '
+            : aiMode === 'script'
+              ? '[Video Ssenari & SEO rejimi: güclü başlıq, ssenari və hashtaglar yaz] '
+              : aiMode === 'translate'
+                ? '[Peşəkar Tərcümə rejimi: dəqiq və təbii tərcümə et] '
+                : aiMode === 'study'
+                  ? '[Müəllim rejimi: addım-addım, sadə və nümunə ilə izah et] '
+                  : '';
         const brainRes = await askUveysBrain({
-          message: text,
+          message: `${modePrefix}${text}`,
           history: recentHistory,
           preferredLang: memory.preferredLang || lang || 'az',
           appContext: {
@@ -990,15 +1046,24 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowVideoStudio(true)}
+              aria-label="AI Video yarat"
+              className="h-9 px-2.5 sm:px-3 rounded-xl bg-[#2563eb]/20 border border-[#3b82f6]/45 text-[#93c5fd] hover:bg-[#2563eb]/30 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+            >
+              <Film className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Video yarat</span>
+            </button>
             <button
               type="button"
               onClick={() => setShowVideoCall(true)}
               aria-label="Robotla görüntülü danış"
-              className="h-9 px-3 rounded-xl bg-[#22d3ee]/12 border border-[#38bdf8]/40 text-[#38bdf8] hover:bg-[#22d3ee]/20 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+              className="h-9 px-2.5 sm:px-3 rounded-xl bg-[#22d3ee]/12 border border-[#38bdf8]/40 text-[#38bdf8] hover:bg-[#22d3ee]/20 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
             >
               <Video className="w-3.5 h-3.5" />
-              <span>Görüntülü</span>
+              <span className="hidden sm:inline">Görüntülü</span>
             </button>
             <button
               onClick={() => setShowPro((v) => !v)}
@@ -1042,6 +1107,22 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                 </p>
 
                 <div className="grid grid-cols-2 gap-2 w-full max-w-sm mt-6">
+                  <button
+                    type="button"
+                    onClick={() => setShowVideoStudio(true)}
+                    className="col-span-2 text-left px-3.5 py-3 rounded-xl bg-gradient-to-r from-[#2563eb]/20 to-[#0ea5e9]/15 border border-[#3b82f6]/45 hover:border-[#38bdf8] transition-colors cursor-pointer flex items-center gap-3"
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#2563eb] to-[#0ea5e9] flex items-center justify-center shrink-0">
+                      <Film className="w-4 h-4 text-white" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white">Video yarat (maks. 1 dəq MP4)</p>
+                      <p className="text-[10px] text-[#93c5fd]">
+                        10 pulsuz video şansı · sonrası UveysAI Pro (5 AZN)
+                      </p>
+                    </div>
+                  </button>
+
                   <button
                     onClick={() => {
                       setWebSearchMode(true);
@@ -1094,6 +1175,24 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                     <ShieldCheck className="w-4 h-4 text-rose-400" />
                     <p className="text-xs font-semibold text-white">Qayda və 18+</p>
                     <p className="text-[10px] text-[#8b95a7]">Hamı üçün pulsuz qoruma</p>
+                  </button>
+
+                  <button
+                    onClick={() => sendMessage('YouTube və Shorts üçün maraqlı video ssenarisi və başlıqlar yaz')}
+                    className="text-left px-3.5 py-3 rounded-xl bg-[#131823] border border-white/[0.08] hover:border-purple-500/60 transition-colors cursor-pointer space-y-1"
+                  >
+                    <MessageSquare className="w-4 h-4 text-purple-400" />
+                    <p className="text-xs font-semibold text-white">Ssenari və hashtag</p>
+                    <p className="text-[10px] text-[#8b95a7]">Viral başlıq və mətn</p>
+                  </button>
+
+                  <button
+                    onClick={() => sendMessage('Mənə HTML, CSS və JavaScript ilə sadə veb səhifə kodu yaz')}
+                    className="text-left px-3.5 py-3 rounded-xl bg-[#131823] border border-white/[0.08] hover:border-cyan-500/60 transition-colors cursor-pointer space-y-1"
+                  >
+                    <Send className="w-4 h-4 text-cyan-400" />
+                    <p className="text-xs font-semibold text-white">Kod və tərcümə</p>
+                    <p className="text-[10px] text-[#8b95a7]">Proqramlaşdırma köməkçisi</p>
                   </button>
                 </div>
               </div>
@@ -1369,27 +1468,88 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                           )}
                         </div>
 
-                        <div className="flex items-center gap-2 px-1 text-[10px] text-[#8b95a7]">
+                        <div className="flex items-center gap-3 px-1 text-[10px] text-[#8b95a7]">
                           <span className="tabular-nums">{formatClock(msg.createdAtMs)}</span>
                           {!isUser && (
-                            <button
-                              onClick={() => handleCopy(msg.id, msg.text)}
-                              className="inline-flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
-                            >
-                              {copiedId === msg.id ? (
-                                <>
-                                  <Check className="w-3 h-3 text-emerald-400" />
-                                  <span className="text-emerald-400">Kopyalandı</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="w-3 h-3" />
-                                  <span>Kopyala</span>
-                                </>
+                            <>
+                              <button
+                                onClick={() => handleCopy(msg.id, msg.text)}
+                                className="inline-flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
+                              >
+                                {copiedId === msg.id ? (
+                                  <>
+                                    <Check className="w-3 h-3 text-emerald-400" />
+                                    <span className="text-emerald-400">Kopyalandı</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3 h-3" />
+                                    <span>Kopyala</span>
+                                  </>
+                                )}
+                              </button>
+                              {typeof window !== 'undefined' && 'speechSynthesis' in window && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (speakingMsgId === msg.id) {
+                                      window.speechSynthesis.cancel();
+                                      setSpeakingMsgId(null);
+                                      return;
+                                    }
+                                    window.speechSynthesis.cancel();
+                                    const utter = new SpeechSynthesisUtterance(
+                                      stripMarkdownForCopy(msg.text).slice(0, 600)
+                                    );
+                                    utter.lang = 'az-AZ';
+                                    utter.onend = () => setSpeakingMsgId(null);
+                                    utter.onerror = () => setSpeakingMsgId(null);
+                                    setSpeakingMsgId(msg.id);
+                                    window.speechSynthesis.speak(utter);
+                                  }}
+                                  className="inline-flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
+                                >
+                                  {speakingMsgId === msg.id ? (
+                                    <>
+                                      <VolumeX className="w-3 h-3 text-[#38bdf8]" />
+                                      <span className="text-[#38bdf8]">Dayandır</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Volume2 className="w-3 h-3" />
+                                      <span>Dinlə</span>
+                                    </>
+                                  )}
+                                </button>
                               )}
-                            </button>
+                            </>
                           )}
                         </div>
+                        {!isUser &&
+                          msg.id === messages[messages.length - 1]?.id &&
+                          !thinking &&
+                          !msg.attachment && (
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {[
+                                { label: 'Qısa yaz', prompt: 'Bunu daha qısa və sadə yaz.' },
+                                { label: 'Ətraflı izah', prompt: 'Bunu daha ətraflı və nümunələrlə izah et.' },
+                                { label: 'Video ssenarisi', prompt: 'Bu mövzuda 30 saniyəlik video ssenarisi yaz.' },
+                                { label: 'Video yarat', action: () => setShowVideoStudio(true) },
+                              ].map((chip) => (
+                                <button
+                                  key={chip.label}
+                                  type="button"
+                                  onClick={() => {
+                                    if (chip.action) chip.action();
+                                    else if (chip.prompt) void sendMessage(chip.prompt);
+                                  }}
+                                  className="h-7 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.08] text-[10px] font-medium text-[#cbd5e1] cursor-pointer"
+                                >
+                                  {chip.label}
+                                </button>
+                              ))}
+                            </div>
+                          )}
                       </div>
                     </div>
                   );
@@ -1486,13 +1646,51 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
             </div>
           )}
 
+          {/* Smart AI Mode Selector */}
+          <div className="shrink-0 flex items-center gap-1.5 px-3 pt-2 pb-1 overflow-x-auto no-scrollbar border-t border-white/[0.06] bg-[#0a0e17]">
+            {(
+              [
+                { id: 'general', label: 'Ümumi', icon: Sparkles },
+                { id: 'code', label: 'Kod', icon: Code2 },
+                { id: 'script', label: 'Ssenari', icon: MessageSquare },
+                { id: 'translate', label: 'Tərcümə', icon: Languages },
+                { id: 'study', label: 'Dərs', icon: BookOpen },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => {
+              const active = aiMode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setAiMode(id)}
+                  className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer border transition-colors ${
+                    active
+                      ? 'bg-[#2563eb]/25 border-[#38bdf8]/60 text-white'
+                      : 'bg-[#131823] border-white/[0.07] text-[#94a3b8] hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-3 h-3" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setShowVideoStudio(true)}
+              className="h-7 px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer border bg-gradient-to-r from-[#2563eb]/25 to-[#0ea5e9]/20 border-[#3b82f6]/50 text-[#93c5fd] hover:text-white"
+            >
+              <Film className="w-3 h-3" />
+              <span>Video yarat</span>
+            </button>
+          </div>
+
           {/* Pinned Unified Composer */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               sendMessage(input);
             }}
-            className="shrink-0 px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] border-t border-white/[0.07] bg-[#0a0e17]"
+            className="shrink-0 px-3 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-[#0a0e17]"
           >
             <div className="flex items-end gap-1.5 bg-[#131823] border border-white/[0.09] focus-within:border-[#3b82f6] rounded-2xl p-1.5 transition-colors">
               <button
@@ -1533,6 +1731,65 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                 <ImageIcon className="w-4 h-4" />
               </button>
 
+              <button
+                type="button"
+                onClick={() => {
+                  const win = window as unknown as {
+                    SpeechRecognition?: new () => {
+                      lang: string;
+                      interimResults: boolean;
+                      onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+                      onerror: () => void;
+                      onend: () => void;
+                      start: () => void;
+                      stop: () => void;
+                    };
+                    webkitSpeechRecognition?: new () => {
+                      lang: string;
+                      interimResults: boolean;
+                      onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+                      onerror: () => void;
+                      onend: () => void;
+                      start: () => void;
+                      stop: () => void;
+                    };
+                  };
+                  if (listeningVoice) {
+                    speechRecRef.current?.stop?.();
+                    setListeningVoice(false);
+                    return;
+                  }
+                  const Rec = win.SpeechRecognition || win.webkitSpeechRecognition;
+                  if (!Rec) {
+                    onNotify?.('Bu brauzer səsli yazmanı dəstəkləmir.');
+                    return;
+                  }
+                  const rec = new Rec();
+                  rec.lang = 'az-AZ';
+                  rec.interimResults = false;
+                  rec.onresult = (ev) => {
+                    const transcript = ev.results?.[0]?.[0]?.transcript || '';
+                    if (transcript) {
+                      setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+                    }
+                  };
+                  rec.onerror = () => setListeningVoice(false);
+                  rec.onend = () => setListeningVoice(false);
+                  speechRecRef.current = rec;
+                  setListeningVoice(true);
+                  rec.start();
+                }}
+                aria-label="Səsli yaz"
+                title="Səsli yaz (mikrofon)"
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                  listeningVoice
+                    ? 'bg-rose-500 text-white animate-pulse'
+                    : 'text-[#8b95a7] hover:text-white'
+                }`}
+              >
+                {listeningVoice ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </button>
+
               <textarea
                 ref={textareaRef}
                 rows={1}
@@ -1544,7 +1801,17 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                     sendMessage(input);
                   }
                 }}
-                placeholder="Sual ver, axtar, şəkil yarat..."
+                placeholder={
+                  aiMode === 'code'
+                    ? 'Hansı kodu yazaq və ya düzəldək?...'
+                    : aiMode === 'script'
+                      ? 'Video mövzusu və ya ssenari yaz...'
+                      : aiMode === 'translate'
+                        ? 'Tərcümə olunacaq mətni yaz...'
+                        : aiMode === 'study'
+                          ? 'Hansı mövzunu izah edim?...'
+                          : 'Sual ver, axtar, şəkil və ya video yarat...'
+                }
                 className="flex-1 bg-transparent text-[13.5px] text-white placeholder:text-[#6f7b91] outline-none resize-none max-h-[108px] py-2 leading-snug"
               />
 
@@ -1572,8 +1839,30 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                 </div>
                 <div>
                   <h2 className="font-display text-lg font-bold text-white">UveysAI Pro</h2>
-                  <p className="text-xs text-[#8b95a7]">Planlı AI mesajlaşma</p>
+                  <p className="text-xs text-[#8b95a7]">AI Video Studio + Planlı mesajlaşma</p>
                 </div>
+              </div>
+
+              {/* Direct Video Studio card inside UveysAI Pro */}
+              <div className="rounded-2xl bg-gradient-to-r from-[#2563eb]/20 to-[#0ea5e9]/15 border border-[#3b82f6]/45 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#2563eb] to-[#0ea5e9] flex items-center justify-center shrink-0">
+                    <Film className="w-5 h-5 text-white" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-white">AI Video Yarat (1 dəqiqə MP4)</h3>
+                    <p className="text-[11px] text-[#bfdbfe] mt-0.5 leading-relaxed">
+                      <strong>10 ədəd pulsuz</strong> · maks. 60 saniyə · sonrası 5 AZN Pro
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowVideoStudio(true)}
+                  className="h-9 px-4 rounded-xl bg-[#2563eb] hover:bg-[#3b82f6] text-white text-xs font-bold shrink-0 cursor-pointer"
+                >
+                  Video yarat
+                </button>
               </div>
 
               <div className="space-y-2">
@@ -1611,8 +1900,9 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
 
               <ul className="space-y-2.5 text-xs text-[#e2e8f0]">
                 {[
+                  '1 dəqiqəlik (60 san) MP4 AI video yaradıcısı — ilk 10 video pulsuzdur',
                   'İstənilən şəxsi seçib dəqiq tarix və saatda AI ilə avtomatik mesaj göndər',
-                  'UveysAI ilə bir kliklə hazır mesaj mətni yaz',
+                  'UveysAI ilə bir kliklə hazır mesaj mətni və video ssenari yaz',
                   'Gözləyən və göndərilən bütün planlı mesajları idarə et',
                 ].map((item) => (
                   <li key={item} className="flex items-start gap-2.5">
@@ -1676,6 +1966,28 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Active Pro Video Studio Card */}
+              <div className="rounded-2xl bg-gradient-to-r from-[#2563eb]/20 to-[#0ea5e9]/15 border border-[#3b82f6]/45 p-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#2563eb] to-[#0ea5e9] flex items-center justify-center shrink-0">
+                    <Film className="w-5 h-5 text-white" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-white truncate">UveysAI Pro Video Studio</p>
+                    <p className="text-[11px] text-[#bfdbfe] truncate">
+                      10 pulsuz 1 dəqiqəlik MP4 video yarat və yüklə
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowVideoStudio(true)}
+                  className="h-9 px-3.5 rounded-xl bg-[#2563eb] hover:bg-[#3b82f6] text-white text-xs font-bold shrink-0 cursor-pointer"
+                >
+                  Video yarat
+                </button>
               </div>
 
               {!currentUser && (
@@ -1936,6 +2248,12 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
           onNotify={onNotify}
         />
       )}
+      <UveysVideoStudioModal
+        open={showVideoStudio}
+        onClose={() => setShowVideoStudio(false)}
+        onOpenPro={() => setShowPro(true)}
+        onNotify={onNotify}
+      />
     </div>
   );
 };

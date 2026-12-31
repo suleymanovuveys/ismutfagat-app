@@ -267,7 +267,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
           </div>
         </div>
 
-        <div className="relative space-y-3 pb-2">
+        <div className="relative space-y-2.5 pb-2">
           <button
             onClick={() => {
               setNotice('');
@@ -275,7 +275,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
             }}
             className="w-full min-h-[48px] rounded-2xl qz-blue-btn text-white text-sm font-semibold transition-all cursor-pointer"
           >
-            {s.signIn}
+            E-poçt və şifrə ilə daxil ol
           </button>
           <button
             onClick={() => {
@@ -286,9 +286,27 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
           >
             {s.createAccount}
           </button>
+
+          <div className="flex items-center gap-3 text-[11px] text-[#64748b] pt-1">
+            <span className="h-px flex-1 bg-white/10" />
+            <span>və ya (istəyə bağlı)</span>
+            <span className="h-px flex-1 bg-white/10" />
+          </div>
+
+          <button
+            type="button"
+            onClick={handleGoogle}
+            disabled={busy}
+            className="w-full min-h-[46px] rounded-2xl bg-[#131a28] border border-white/12 text-white text-sm font-semibold hover:bg-[#1a2336] flex items-center justify-center gap-2.5 disabled:opacity-50 cursor-pointer"
+          >
+            <span className="w-5 h-5 rounded-full bg-white text-[#0f172a] font-bold text-xs flex items-center justify-center">
+              G
+            </span>
+            <span>{busy ? '...' : s.continueGoogle}</span>
+          </button>
+
           <p className="text-[11px] text-center text-[#6f7b91] pt-1 leading-relaxed">
-            Davam etməklə <span className="text-[#cbd5e1] font-medium">İstifadə şərtləri</span> və{' '}
-            <span className="text-[#cbd5e1] font-medium">Məxfilik siyasəti</span> ilə razılaşırsan
+            Google ilə giriş istəyə bağlıdır — istəyən e-poçt və şifrə ilə də daxil ola bilər.
           </p>
         </div>
       </div>
@@ -505,8 +523,11 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
               <span className="w-5 h-5 rounded-full bg-white text-[#0f172a] font-bold text-xs flex items-center justify-center">
                 G
               </span>
-              <span>{busy ? '...' : s.continueGoogle}</span>
+              <span>{busy ? '...' : `${s.continueGoogle} (istəyə bağlı)`}</span>
             </button>
+            <p className="text-[11px] text-center text-[#6f7b91]">
+              Google düyməsi istəyə bağlıdır — yuxarıda e-poçt və şifrə ilə də daxil ola bilərsiniz.
+            </p>
           </div>
         ) : (
           <div className="space-y-4">
@@ -551,13 +572,23 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
               </div>
               <div className="space-y-1">
                 <label className="text-xs text-[#8b95a7]">{s.password}</label>
-                <input
-                  type={showPw ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full min-h-[46px] px-4 rounded-xl bg-[#131a28] border border-white/10 text-sm text-white placeholder:text-[#64748b] focus:outline-none focus:border-[#2f7cf6]"
-                />
+                <div className="relative">
+                  <input
+                    type={showPw ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full min-h-[46px] px-4 pr-11 rounded-xl bg-[#131a28] border border-white/10 text-sm text-white placeholder:text-[#64748b] focus:outline-none focus:border-[#2f7cf6]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPw((v) => !v)}
+                    aria-label="Toggle password"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8b95a7] hover:text-white cursor-pointer"
+                  >
+                    {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
                 {pwStrength && (
                   <p
                     className={`text-[11px] pt-0.5 ${

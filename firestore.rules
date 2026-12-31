@@ -25,7 +25,7 @@ service cloud.firestore {
 
     // Server-enforced least-privilege Admin RBAC (requires email_verified == true)
     function isPrimaryAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'suleymanovuveys17@gmail.com';
+      return isVerifiedUser() && request.auth.token.email == 'sulleymanovuveys@gmail.com';
     }
 
     function hasAdminRole(allowedRoles) {
@@ -175,8 +175,8 @@ service cloud.firestore {
       && isBoundedStr(data.category, 1, 40)
       && data.durationSec is int
       && (
-        (data.kind == 'long' && data.durationSec >= 1 && data.durationSec <= 18000) ||
-        (data.kind == 'short' && data.durationSec >= 1 && data.durationSec <= 300)
+        (data.kind == 'long' && data.durationSec >= 1 && data.durationSec <= 10800) ||
+        (data.kind == 'short' && data.durationSec >= 1 && data.durationSec <= 600)
       )
       && isValidMediaRef(data.thumbnailUrl)
       && isValidMediaRef(data.mediaUrl)
@@ -304,8 +304,8 @@ service cloud.firestore {
       && isValidId(data.actorId)
       && isBoundedStr(data.actorName, 1, 60)
       && isValidMediaRef(data.actorAvatarUrl)
-      && data.type in ['follow', 'subscribe', 'like', 'comment', 'message']
-      && isBoundedStr(data.summary, 1, 160)
+      && data.type in ['follow', 'subscribe', 'like', 'comment', 'message', 'warning']
+      && isBoundedStr(data.summary, 1, 240)
       && data.targetRoute in ['home', 'shorts', 'messages', 'channels', 'profile']
       && isBoundedStr(data.targetId, 0, 128)
       && data.read is bool
@@ -529,7 +529,7 @@ service cloud.firestore {
         && existing().subscriberId == request.auth.uid;
     }
 
-    // 6. Videos (long <= 5h, shorts <= 5m) - moderators can remove violating videos
+    // 6. Videos (long <= 3h, shorts <= 10m) - moderators can remove violating videos
     match /videos/{videoId} {
       allow get: if isValidId(videoId);
       allow list: if resource.data.kind in ['long', 'short'];
@@ -702,9 +702,12 @@ service cloud.firestore {
         && isValidId(notificationId)
         && isValidNotification(incoming())
         && incoming().actorId == request.auth.uid
-        && incoming().recipientId != request.auth.uid
         && incoming().read == false
-        && incoming().createdAt == request.time;
+        && incoming().createdAt == request.time
+        && (
+          (incoming().type == 'warning' && isModerator()) ||
+          (incoming().type != 'warning' && incoming().recipientId != request.auth.uid)
+        );
       allow update: if isVerifiedUser()
         && isValidId(notificationId)
         && isValidNotification(incoming())

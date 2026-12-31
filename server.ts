@@ -34,6 +34,11 @@ import {
   handleGetUserPhone,
   handleSetMyPhone,
 } from './server-calls.js';
+import {
+  handleGenerateUveysVideo,
+  handleGetUveysVideoQuota,
+  handleStreamUveysVideo,
+} from './server-uveys-video.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1778,6 +1783,19 @@ async function startServer() {
 
   app.get('/api/calls/phone/:uid', (req: Request, res: Response) => {
     void handleGetUserPhone(req, res);
+  });
+
+  // UveysAI Video Studio (10 pulsuz 1 dəq MP4, sonrası 5 AZN Premium)
+  app.get('/api/uveys/video/quota', (req: Request, res: Response) => {
+    void handleGetUveysVideoQuota(req, res);
+  });
+
+  app.post('/api/uveys/video/generate', (req: Request, res: Response) => {
+    void handleGenerateUveysVideo(req, res);
+  });
+
+  app.get('/api/uveys/video/stream/:id', (req: Request, res: Response) => {
+    void handleStreamUveysVideo(req, res);
   });
 
   // Unknown API routes return clean JSON 404 (never HTML fallback)

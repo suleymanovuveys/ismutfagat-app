@@ -19,6 +19,7 @@ import {
   Search,
   Send,
   Share2,
+  Trash2,
   Users,
   Volume2,
   VolumeX,
@@ -66,6 +67,14 @@ interface ShortsViewProps {
   onShootWithSound: () => void;
   onReplyWithVideo?: (video: VideoItem) => void;
   onReportVideo?: (video: VideoItem) => void;
+  isAdmin?: boolean;
+  onAdminAction?: (target: {
+    mode: 'warn' | 'delete';
+    targetType: 'video' | 'short' | 'channel';
+    targetId: string;
+    targetLabel: string;
+    recipientId: string;
+  }) => void;
   onNotify?: (msg: string) => void;
   onBack?: () => void;
 }
@@ -261,6 +270,8 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   onShootWithSound,
   onReplyWithVideo,
   onReportVideo,
+  isAdmin = false,
+  onAdminAction,
   onNotify,
   onBack,
 }) => {
@@ -406,7 +417,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     if (!activeShort || !playing || soundPageVideo) return;
     const hasReal = Boolean(activeShort.mediaUrl) || Boolean(resolvedUrls[activeShort.id]);
     if (hasReal || missingLocalIds[activeShort.id]) return;
-    const dur = Math.min(300, Math.max(1, activeShort.durationSec));
+    const dur = Math.min(600, Math.max(1, activeShort.durationSec));
     const timer = window.setInterval(() => {
       setProgressSec((p) => (p + 1 >= dur ? 0 : p + 1));
     }, 1000);
@@ -597,7 +608,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             const isLiked = likedIds.has(short.id);
             const isFollowing = followingIds.has(short.authorId);
             const dur = Math.min(
-              300,
+              600,
               Math.max(1, realDurations[short.id] || short.durationSec || 1)
             );
             const realUrl = resolvedUrls[short.id] || short.mediaUrl;
@@ -946,6 +957,47 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
           >
             <div className="w-10 h-1 bg-white/20 rounded-full mx-auto" />
             <h3 className="text-sm font-bold text-center text-white">{s.share}</h3>
+
+            {isAdmin && onAdminAction && (
+              <div className="flex items-center gap-2 rounded-xl bg-amber-500/10 border border-amber-500/25 p-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = shareVideo;
+                    setShareVideo(null);
+                    onAdminAction({
+                      mode: 'warn',
+                      targetType: 'short',
+                      targetId: target.id,
+                      targetLabel: target.title,
+                      recipientId: target.authorId,
+                    });
+                  }}
+                  className="flex-1 h-9 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  <span>Admin uyarı</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = shareVideo;
+                    setShareVideo(null);
+                    onAdminAction({
+                      mode: 'delete',
+                      targetType: 'short',
+                      targetId: target.id,
+                      targetLabel: target.title,
+                      recipientId: target.authorId,
+                    });
+                  }}
+                  className="flex-1 h-9 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Admin sil</span>
+                </button>
+              </div>
+            )}
 
             <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pb-1">
               {profiles.slice(0, 4).map((p) => (

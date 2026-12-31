@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bell, CheckCheck, Trash2 } from 'lucide-react';
+import { AlertTriangle, Bell, CheckCheck, Trash2 } from 'lucide-react';
 import type { NotificationItem } from '../types';
 import { type AppLang, t } from '../lib/i18n';
 import { formatRelativeTime } from '../lib/mediaUtils';
@@ -67,36 +67,57 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
         </div>
       ) : (
         <div className="divide-y divide-white/[0.06] rounded-2xl bg-[#131823] border border-white/[0.08] overflow-hidden">
-          {notifications.map((item) => (
-            <div
-              key={item.id}
-              className={`px-4 py-3 flex items-center justify-between gap-3 ${
-                item.read ? '' : 'bg-[#2563eb]/10'
-              }`}
-            >
-              <button
-                onClick={() => {
-                  if (!item.read) onMarkRead(item);
-                  onNavigate(item);
-                }}
-                className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+          {notifications.map((item) => {
+            const isWarning = item.type === 'warning';
+            return (
+              <div
+                key={item.id}
+                className={`px-4 py-3 flex items-center justify-between gap-3 ${
+                  isWarning
+                    ? item.read
+                      ? 'bg-amber-500/8 border-l-2 border-l-amber-500/60'
+                      : 'bg-amber-500/15 border-l-2 border-l-amber-400'
+                    : item.read
+                    ? ''
+                    : 'bg-[#2563eb]/10'
+                }`}
               >
-                <Avatar src={item.actorAvatarUrl} name={item.actorName} size="sm" />
-                <div className="min-w-0">
-                  <p className="text-sm text-[#e2e8f0]">
-                    <span className="font-bold text-white">{item.actorName}</span> {item.summary}
-                  </p>
-                  <span className="text-xs text-[#6f7b91]">{formatRelativeTime(item.createdAt)}</span>
-                </div>
-              </button>
-              <button
-                onClick={() => onDelete(item)}
-                className="text-[#6f7b91] hover:text-white cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          ))}
+                <button
+                  onClick={() => {
+                    if (!item.read) onMarkRead(item);
+                    onNavigate(item);
+                  }}
+                  className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                >
+                  {isWarning ? (
+                    <div className="w-9 h-9 rounded-full bg-amber-500/20 border border-amber-400/40 flex items-center justify-center shrink-0">
+                      <AlertTriangle className="w-4 h-4 text-amber-400" />
+                    </div>
+                  ) : (
+                    <Avatar src={item.actorAvatarUrl} name={item.actorName} size="sm" />
+                  )}
+                  <div className="min-w-0">
+                    {isWarning && (
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-amber-400 mb-0.5">
+                        Admin xəbərdarlığı
+                      </div>
+                    )}
+                    <p className={`text-sm ${isWarning ? 'text-amber-100' : 'text-[#e2e8f0]'}`}>
+                      {!isWarning && <span className="font-bold text-white">{item.actorName} </span>}
+                      {item.summary}
+                    </p>
+                    <span className="text-xs text-[#6f7b91]">{formatRelativeTime(item.createdAt)}</span>
+                  </div>
+                </button>
+                <button
+                  onClick={() => onDelete(item)}
+                  className="text-[#6f7b91] hover:text-white cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

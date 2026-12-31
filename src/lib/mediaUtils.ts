@@ -1,7 +1,7 @@
 import type { Timestamp } from 'firebase/firestore';
 
-export const MAX_LONG_DURATION_SEC = 18000; // 5 hours
-export const MAX_SHORT_DURATION_SEC = 300; // 5 minutes
+export const MAX_LONG_DURATION_SEC = 10800; // 3 hours
+export const MAX_SHORT_DURATION_SEC = 600; // 10 minutes
 export const MAX_INLINE_BYTES = 340000; // Safely below Firestore 1MB limit & 350KB rule cap
 export const MAX_IMAGE_UPLOAD_BYTES = 12 * 1024 * 1024; // 12 MB
 export const MAX_VIDEO_UPLOAD_BYTES = 150 * 1024 * 1024; // 150 MB

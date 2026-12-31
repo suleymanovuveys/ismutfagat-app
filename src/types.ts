@@ -149,7 +149,7 @@ export interface NotificationItem {
   actorId: string;
   actorName: string;
   actorAvatarUrl: string;
-  type: 'follow' | 'subscribe' | 'like' | 'comment' | 'message';
+  type: 'follow' | 'subscribe' | 'like' | 'comment' | 'message' | 'warning';
   summary: string;
   targetRoute: ActiveView;
   targetId: string;

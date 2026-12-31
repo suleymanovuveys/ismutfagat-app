@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Bookmark,
   Check,
   ChevronDown,
@@ -71,6 +72,14 @@ interface LongVideoPlayerProps {
   onDeleteComment: (comment: VideoComment, video: VideoItem) => Promise<void>;
   onOpenProfile: (uid: string) => void;
   onOpenChannel: (channelId: string) => void;
+  isAdmin?: boolean;
+  onAdminAction?: (target: {
+    mode: 'warn' | 'delete';
+    targetType: 'video' | 'short' | 'channel';
+    targetId: string;
+    targetLabel: string;
+    recipientId: string;
+  }) => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -119,6 +128,8 @@ export const LongVideoPlayer: React.FC<LongVideoPlayerProps> = ({
   onDeleteComment,
   onOpenProfile,
   onOpenChannel,
+  isAdmin = false,
+  onAdminAction,
   onNotify,
 }) => {
   const s = t(lang);
@@ -1030,6 +1041,43 @@ export const LongVideoPlayer: React.FC<LongVideoPlayerProps> = ({
                 <Bookmark className="w-4 h-4" fill={isSaved ? 'currentColor' : 'none'} />
                 <span>{isSaved ? s.saved : s.save}</span>
               </button>
+
+              {isAdmin && onAdminAction && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onAdminAction({
+                        mode: 'warn',
+                        targetType: video.kind === 'short' ? 'short' : 'video',
+                        targetId: video.id,
+                        targetLabel: video.title,
+                        recipientId: video.authorId,
+                      })
+                    }
+                    className="min-h-[36px] px-3.5 rounded-full bg-amber-500/18 border border-amber-400/40 text-amber-300 text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer hover:bg-amber-500/28"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    <span>Uyarı</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onAdminAction({
+                        mode: 'delete',
+                        targetType: video.kind === 'short' ? 'short' : 'video',
+                        targetId: video.id,
+                        targetLabel: video.title,
+                        recipientId: video.authorId,
+                      })
+                    }
+                    className="min-h-[36px] px-3.5 rounded-full bg-rose-500/18 border border-rose-400/40 text-rose-300 text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer hover:bg-rose-500/28"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Sil</span>
+                  </button>
+                </>
+              )}
 
               <button
                 type="button"

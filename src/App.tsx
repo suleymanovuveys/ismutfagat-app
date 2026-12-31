@@ -83,6 +83,7 @@ import { ShortsView } from './components/ShortsView';
 import { TopBar } from './components/TopBar';
 import { UveysAIView } from './components/UveysAIView';
 import { ReportBlockModal } from './components/ReportBlockModal';
+import { AdminActionModal, type AdminActionTarget } from './components/AdminActionModal';
 import { evaluateLinkSafety } from './lib/securityAudit';
 import {
   fetchAllVideoMeta,
@@ -101,11 +102,15 @@ import {
   type AdminRoleType,
   type ReportReason,
   type ReportTargetType,
+  adminDeleteAnyVideo,
+  adminDeleteChannel,
   blockUserInDb,
   checkActionRateLimit,
   checkFakeOrSpamContent,
+  isPrimaryAdminEmail,
   recordSecurityEvent,
   resolveMyAdminRole,
+  sendAdminWarning,
   submitReport,
   unblockUserInDb,
 } from './lib/securityService';
@@ -294,6 +299,11 @@ function QaimZekiApp() {
   // Real Firestore user blocking, server RBAC role & report modal state
   const [blockedUserIds, setBlockedUserIds] = useState<Set<string>>(new Set());
   const [myAdminRole, setMyAdminRole] = useState<AdminRoleType | null>(null);
+  const [adminActionTarget, setAdminActionTarget] = useState<AdminActionTarget | null>(null);
+  const isAdminPowerUser =
+    myAdminRole === 'super_admin' ||
+    myAdminRole === 'moderator' ||
+    isPrimaryAdminEmail(auth.currentUser?.email);
   const [reportTarget, setReportTarget] = useState<{
     targetType: ReportTargetType;
     targetId: string;
@@ -2568,6 +2578,8 @@ function QaimZekiApp() {
                 targetLabel: video.title,
               });
             }}
+            isAdmin={isAdminPowerUser}
+            onAdminAction={(target) => setAdminActionTarget(target)}
             onNotify={showToast}
             onBack={() => setActiveView('home')}
             onShootWithSound={() => {
@@ -2669,6 +2681,8 @@ function QaimZekiApp() {
               }
               setReportTarget(payload);
             }}
+            isAdmin={isAdminPowerUser}
+            onAdminAction={(target) => setAdminActionTarget(target)}
             onNotify={showToast}
           />
         )}
@@ -2854,6 +2868,8 @@ function QaimZekiApp() {
             isSaved={savedVideoIds.includes(activeWatchVideo.id)}
             isSubscribed={subscribedIds.has(activeWatchVideo.channelId)}
             currentUid={currentProfile?.uid || null}
+            isAdmin={isAdminPowerUser}
+            onAdminAction={(target) => setAdminActionTarget(target)}
             onClose={() => {
               setPlayingVideoId(null);
               setOfflinePlayingVideo(null);
@@ -3091,6 +3107,62 @@ function QaimZekiApp() {
           onClose={() => setReportTarget(null)}
         />
       )}
+
+      {/* Admin Moderation Confirmation Modal (sulleymanovuveys@gmail.com) */}
+      <AdminActionModal
+        target={adminActionTarget}
+        onClose={() => setAdminActionTarget(null)}
+        onConfirm={async (target, reason) => {
+          if (!currentProfile || !isAdminPowerUser) {
+            throw new Error('Bu əməliyyat üçün admin icazəsi lazımdır.');
+          }
+          if (target.mode === 'warn') {
+            if (!target.recipientId) {
+              throw new Error('İstifadəçi hesabı tapılmadı.');
+            }
+            await sendAdminWarning({
+              actorId: currentProfile.uid,
+              actorName: currentProfile.displayName || 'Admin',
+              actorAvatarUrl: currentProfile.avatarUrl || '',
+              actorEmail: auth.currentUser?.email,
+              recipientId: target.recipientId,
+              targetType: target.targetType,
+              targetId: target.targetId,
+              targetLabel: target.targetLabel,
+              reason,
+            });
+            showToast('Xəbərdarlıq istifadəçiyə göndərildi.');
+            return;
+          }
+          if (target.targetType === 'channel') {
+            await adminDeleteChannel({
+              channelId: target.targetId,
+              channelName: target.targetLabel,
+              actorId: currentProfile.uid,
+              actorEmail: auth.currentUser?.email,
+              reason,
+            });
+            setSelectedChannelId((prev) => (prev === target.targetId ? null : prev));
+            showToast('Kanal admin tərəfindən silindi.');
+            if (activeView === 'channels' || activeView === 'profile') {
+              setActiveView('home');
+            }
+          } else {
+            await adminDeleteAnyVideo({
+              videoId: target.targetId,
+              title: target.targetLabel,
+              actorId: currentProfile.uid,
+              actorEmail: auth.currentUser?.email,
+              reason,
+            });
+            if (playingVideoId === target.targetId) {
+              setPlayingVideoId(null);
+              setOfflinePlayingVideo(null);
+            }
+            showToast('Video admin tərəfindən silindi.');
+          }
+        }}
+      />
 
       {/* Subtle Toast */}
       {toast && (

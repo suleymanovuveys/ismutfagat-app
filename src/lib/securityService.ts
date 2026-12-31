@@ -10,7 +10,11 @@ import {
 import type { User } from 'firebase/auth';
 import { db, makeDocId } from './firebase';
 
-export const PRIMARY_ADMIN_EMAIL = 'suleymanovuveys17@gmail.com';
+export const PRIMARY_ADMIN_EMAIL = 'sulleymanovuveys@gmail.com';
+
+export function isPrimaryAdminEmail(email?: string | null): boolean {
+  return typeof email === 'string' && email.trim().toLowerCase() === PRIMARY_ADMIN_EMAIL;
+}
 
 export type AdminRoleType = 'super_admin' | 'moderator' | 'security_viewer';
 
@@ -590,3 +594,89 @@ export function downloadSafeBackupSnapshot(data: {
   recordBackupTimestamp(now);
   return now;
 }
+
+export async function sendAdminWarning(params: {
+  actorId: string;
+  actorName: string;
+  actorAvatarUrl?: string;
+  actorEmail?: string | null;
+  recipientId: string;
+  targetType: 'video' | 'short' | 'channel';
+  targetId: string;
+  targetLabel: string;
+  reason: string;
+}): Promise<void> {
+  const cleanReason = params.reason.trim().slice(0, 200);
+  if (!cleanReason) {
+    throw new Error('Xəbərdarlıq səbəbini yazın.');
+  }
+  const kindLabel =
+    params.targetType === 'channel'
+      ? `Kanal (${params.targetLabel})`
+      : params.targetType === 'short'
+      ? `Shorts (${params.targetLabel})`
+      : `Video (${params.targetLabel})`;
+  const summary = `${kindLabel}: ${cleanReason}`.slice(0, 240);
+  const notifId = makeDocId('warn');
+  await setDoc(doc(db, 'notifications', notifId), {
+    recipientId: params.recipientId,
+    actorId: params.actorId,
+    actorName: (params.actorName || 'Admin').slice(0, 60),
+    actorAvatarUrl: params.actorAvatarUrl || '',
+    type: 'warning',
+    summary,
+    targetRoute: params.targetType === 'channel' ? 'channels' : params.targetType === 'short' ? 'shorts' : 'home',
+    targetId: (params.targetId || '').slice(0, 128),
+    read: false,
+    createdAt: serverTimestamp(),
+  });
+  await logAdminAction({
+    actorId: params.actorId,
+    actorEmail: params.actorEmail,
+    actorRole: 'super_admin',
+    action: `warn_${params.targetType}`,
+    targetType: params.targetType,
+    targetId: params.targetId,
+    details: summary,
+  });
+}
+
+export async function adminDeleteAnyVideo(params: {
+  videoId: string;
+  title: string;
+  actorId: string;
+  actorEmail?: string | null;
+  reason?: string;
+}): Promise<void> {
+  await deleteDoc(doc(db, 'videos', params.videoId));
+  await deleteDoc(doc(db, 'videoMeta', params.videoId)).catch(() => {});
+  await logAdminAction({
+    actorId: params.actorId,
+    actorEmail: params.actorEmail,
+    actorRole: 'super_admin',
+    action: 'admin_delete_video',
+    targetType: 'video',
+    targetId: params.videoId,
+    details: `${params.title.slice(0, 80)} — ${(params.reason || 'Admin tərəfindən silindi').slice(0, 200)}`,
+  });
+}
+
+export async function adminDeleteChannel(params: {
+  channelId: string;
+  channelName: string;
+  actorId: string;
+  actorEmail?: string | null;
+  reason?: string;
+}): Promise<void> {
+  await deleteDoc(doc(db, 'channels', params.channelId));
+  await logAdminAction({
+    actorId: params.actorId,
+    actorEmail: params.actorEmail,
+    actorRole: 'super_admin',
+    action: 'admin_delete_channel',
+    targetType: 'channel',
+    targetId: params.channelId,
+    details: `${params.channelName.slice(0, 80)} — ${(params.reason || 'Admin tərəfindən silindi').slice(0, 200)}`,
+  });
+}
+

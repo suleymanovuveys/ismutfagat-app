@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BarChart3,
   Bell,
   BellOff,
@@ -19,6 +20,7 @@ import {
   Plus,
   QrCode,
   Settings,
+  ShieldAlert,
   Sparkles,
   Trash2,
   Upload,
@@ -165,6 +167,14 @@ interface ChannelProfileViewProps {
     targetAuthorId?: string;
     targetLabel: string;
   }) => void;
+  isAdmin?: boolean;
+  onAdminAction?: (target: {
+    mode: 'warn' | 'delete';
+    targetType: 'video' | 'short' | 'channel';
+    targetId: string;
+    targetLabel: string;
+    recipientId: string;
+  }) => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -297,6 +307,8 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
   onClearAutoOpenUpload,
   onReportProfile,
   onReportTarget,
+  isAdmin = false,
+  onAdminAction,
   onNotify,
 }) => {
   const s = t(lang);
@@ -766,8 +778,8 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
         if (upDur > maxD) {
           setUpError(
             upKind === 'short'
-              ? 'Qısa video (Shorts) maksimum 5 dəqiqə ola bilər.'
-              : 'Uzun video maksimum 5 saat ola bilər.'
+              ? 'Qısa video (Shorts) maksimum 10 dəqiqə ola bilər.'
+              : 'Uzun video maksimum 3 saat ola bilər.'
           );
           return;
         }
@@ -1114,6 +1126,50 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
           </div>
         )}
 
+        {/* Admin moderation bar (visible strictly to verified primary admin) */}
+        {isAdmin && onAdminAction && channel && !isOwner && (
+          <div className="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
+              <ShieldAlert className="w-4 h-4 shrink-0" />
+              <span>Admin idarəsi (kanal)</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  onAdminAction({
+                    mode: 'warn',
+                    targetType: 'channel',
+                    targetId: channel.id,
+                    targetLabel: channel.name || displayName,
+                    recipientId: channel.ownerId || profile?.uid || '',
+                  })
+                }
+                className="h-8 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>Uyarı göndər</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onAdminAction({
+                    mode: 'delete',
+                    targetType: 'channel',
+                    targetId: channel.id,
+                    targetLabel: channel.name || displayName,
+                    recipientId: channel.ownerId || profile?.uid || '',
+                  })
+                }
+                className="h-8 px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Kanalı sil</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Horizontally scrollable tabs */}
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar border-b border-white/[0.08] pt-1">
           {(
@@ -1227,24 +1283,62 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
                           )}
                         </div>
                       )}
-                      {isOwner && !vid.isShowcase && (
+                      {((isOwner && !vid.isShowcase) || (isAdmin && !isOwner && onAdminAction)) && (
                         <div className="flex items-center gap-3 pt-1 text-[11px]">
-                          <button
-                            onClick={() => {
-                              setEditingVideo(vid);
-                              setEditTitle(vid.title);
-                              setEditDesc(vid.description);
-                            }}
-                            className="text-[#3b82f6] flex items-center gap-1 cursor-pointer"
-                          >
-                            <Pencil className="w-3 h-3" /> {s.edit}
-                          </button>
-                          <button
-                            onClick={() => onDeleteVideo(vid)}
-                            className="text-rose-400 flex items-center gap-1 cursor-pointer"
-                          >
-                            <Trash2 className="w-3 h-3" /> {s.delete}
-                          </button>
+                          {isOwner && !vid.isShowcase && (
+                            <>
+                              <button
+                                onClick={() => {
+                                  setEditingVideo(vid);
+                                  setEditTitle(vid.title);
+                                  setEditDesc(vid.description);
+                                }}
+                                className="text-[#3b82f6] flex items-center gap-1 cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" /> {s.edit}
+                              </button>
+                              <button
+                                onClick={() => onDeleteVideo(vid)}
+                                className="text-rose-400 flex items-center gap-1 cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" /> {s.delete}
+                              </button>
+                            </>
+                          )}
+                          {isAdmin && !isOwner && onAdminAction && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onAdminAction({
+                                    mode: 'warn',
+                                    targetType: vid.kind === 'short' ? 'short' : 'video',
+                                    targetId: vid.id,
+                                    targetLabel: vid.title,
+                                    recipientId: vid.authorId,
+                                  })
+                                }
+                                className="text-amber-400 flex items-center gap-1 cursor-pointer"
+                              >
+                                <AlertTriangle className="w-3 h-3" /> Uyarı
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onAdminAction({
+                                    mode: 'delete',
+                                    targetType: vid.kind === 'short' ? 'short' : 'video',
+                                    targetId: vid.id,
+                                    targetLabel: vid.title,
+                                    recipientId: vid.authorId,
+                                  })
+                                }
+                                className="text-rose-400 flex items-center gap-1 cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" /> Sil
+                              </button>
+                            </>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1813,8 +1907,8 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
                     setUpFile(null);
                     setUpError(
                       upKind === 'short'
-                        ? `Qısa video (Shorts) maksimum 5 dəqiqə ola bilər (seçilən: ${formatDuration(meta.durationSec)}).`
-                        : `Uzun video maksimum 5 saat ola bilər (seçilən: ${formatDuration(meta.durationSec)}).`
+                        ? `Qısa video (Shorts) maksimum 10 dəqiqə ola bilər (seçilən: ${formatDuration(meta.durationSec)}).`
+                        : `Uzun video maksimum 3 saat ola bilər (seçilən: ${formatDuration(meta.durationSec)}).`
                     );
                     return;
                   }
@@ -1829,8 +1923,8 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
             />
             <p className="text-[11px] text-[#9aa4b5] px-1">
               {upKind === 'short'
-                ? 'Qısa video (Shorts): maksimum 5 dəqiqə · MP4, WebM, MOV, M4V, 3GP · maks. 150 MB'
-                : 'Uzun video: maksimum 5 saat · MP4, WebM, MOV, M4V, 3GP · maks. 150 MB'}
+                ? 'Qısa video (Shorts): maksimum 10 dəqiqə · MP4, WebM, MOV, M4V, 3GP · maks. 150 MB'
+                : 'Uzun video: maksimum 3 saat · MP4, WebM, MOV, M4V, 3GP · maks. 150 MB'}
             </p>
             {upError && (
               <p className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3 py-2">
