@@ -92,6 +92,17 @@ function deriveKey(purpose: string): Buffer {
   return crypto.createHmac('sha256', getStableFallbackKey()).update(purpose).digest();
 }
 
+export function getStableSigningKey(purpose: string): Buffer {
+  return deriveKey(purpose);
+}
+
+type ExtraTokenResolver = (token: string) => VerifiedCaller | null;
+const extraTokenResolvers: ExtraTokenResolver[] = [];
+
+export function registerExtraTokenResolver(fn: ExtraTokenResolver): void {
+  extraTokenResolvers.push(fn);
+}
+
 function getFirebaseApiKey(): string | null {
   try {
     if (!fs.existsSync(FIREBASE_CONFIG_PATH)) return null;
@@ -310,6 +321,11 @@ export async function resolveAuthenticatedCaller(
       joinedAtMs: rec.joinedAtMs,
       source: 'recovery',
     };
+  }
+
+  for (const resolver of extraTokenResolvers) {
+    const resolved = resolver(token);
+    if (resolved) return resolved;
   }
 
   return verifyFirebaseIdToken(token);

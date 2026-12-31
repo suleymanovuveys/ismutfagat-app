@@ -27,6 +27,9 @@ import { AccountAboutPage } from './AccountAboutPage';
 import { Avatar } from './Avatar';
 import { OfflineVideosView } from './OfflineVideosView';
 import { SecurityReportPanel } from './SecurityReportPanel';
+import { UmailView } from './UmailView';
+import { UmailLogo } from './UmailLogo';
+import { fetchUmailMailbox } from '../lib/umailClient';
 
 const LazyQaimzekiMapView = lazy(() =>
   import('./QaimzekiMapView').then((m) => ({ default: m.QaimzekiMapView }))
@@ -47,6 +50,7 @@ import {
 export type SettingsPage =
   | 'main'
   | 'accountAbout'
+  | 'umail'
   | 'language'
   | 'notifications'
   | 'privacy'
@@ -140,6 +144,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [lockPinConfirm, setLockPinConfirm] = useState('');
   const [lockError, setLockError] = useState('');
   const [offlineSummary, setOfflineSummary] = useState({ long: 0, short: 0 });
+  const [umailSummary, setUmailSummary] = useState<{ umail: string; unread: number }>({
+    umail: '',
+    unread: 0,
+  });
 
   const [toggles, setToggles] = useState(() => {
     try {
@@ -179,8 +187,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setAppLockOn(isAppLockEnabled());
     if (page === 'main') {
       void getOfflineCounts().then((c) => setOfflineSummary({ long: c.long, short: c.short }));
+      if (currentUser) {
+        void fetchUmailMailbox().then((res) => {
+          if (res.ok) {
+            setUmailSummary({ umail: res.data.umail, unread: res.data.unreadCount });
+          }
+        });
+      }
     }
-  }, [page]);
+  }, [page, currentUser]);
 
   const openLockSetupModal = () => {
     setLockPin('');
@@ -330,6 +345,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         channelCreatedAt={channelCreatedAt}
         fallbackEmail={fallbackEmail || securityAuditContext?.currentUserEmail}
         onOpenAuth={onOpenAuth}
+        onBack={() => setPage('main')}
+      />
+    );
+  }
+
+  // Umail (@umail.com) sub-page
+  if (page === 'umail') {
+    return (
+      <UmailView
+        isAuthenticated={Boolean(currentUser)}
+        onOpenAuth={onOpenAuth}
+        onNotify={onNotify}
+        onUnreadChange={(count, umail) => setUmailSummary({ umail, unread: count })}
         onBack={() => setPage('main')}
       />
     );
@@ -749,6 +777,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </span>
           </span>
           <ChevronRight className="w-4 h-4 text-[#6f7b91]" />
+        </button>
+
+        <button
+          onClick={() => setPage('umail')}
+          className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-white/[0.03]"
+        >
+          <span className="flex items-center gap-3 min-w-0">
+            <UmailLogo size={28} />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-white">Umail (@umail.com)</span>
+              <span className="block text-[11px] text-[#6f7b91] truncate">
+                {umailSummary.umail
+                  ? umailSummary.umail
+                  : 'Gələn məktubları oxumaq və göndərmək üçün'}
+              </span>
+            </span>
+          </span>
+          <span className="flex items-center gap-2 shrink-0">
+            {umailSummary.unread > 0 && (
+              <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#2563eb] text-white text-[10px] font-bold flex items-center justify-center">
+                {umailSummary.unread}
+              </span>
+            )}
+            <ChevronRight className="w-4 h-4 text-[#6f7b91]" />
+          </span>
         </button>
 
         <button

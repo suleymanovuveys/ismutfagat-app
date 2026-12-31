@@ -17,9 +17,15 @@ import {
   loginWithRecoveryCode,
   type RecoverySessionInfo,
 } from '../lib/accountRecoveryClient';
+import {
+  formatUmailPreview,
+  loginUmail,
+  registerUmail,
+} from '../lib/umailClient';
 import { QaimzekiLogo } from './QaimzekiLogo';
+import { UmailLogo } from './UmailLogo';
 
-type AuthStep = 'welcome' | 'login' | 'register' | 'reset' | 'recovery';
+type AuthStep = 'welcome' | 'umail' | 'login' | 'register' | 'reset' | 'recovery';
 
 interface AuthScreensProps {
   lang: AppLang;
@@ -47,6 +53,10 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
   const [agreed, setAgreed] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [umailMode, setUmailMode] = useState<'login' | 'register'>('login');
+  const [umailHandle, setUmailHandle] = useState('');
+  const [umailPassword, setUmailPassword] = useState('');
+  const [umailName, setUmailName] = useState('');
 
   const pwStrength = password ? checkPasswordStrength(password) : null;
 
@@ -229,6 +239,44 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
     }
   };
 
+  const handleUmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    const local = formatUmailPreview(umailHandle);
+    if (local.length < 2) {
+      setNotice('Umail adı ən azı 2 simvol olmalıdır (məs: uveys).');
+      return;
+    }
+    if (umailPassword.length < 4) {
+      setNotice('Şifrə ən azı 4 simvol olmalıdır.');
+      return;
+    }
+    setBusy(true);
+    setNotice('');
+    const umail = `${local}@umail.com`;
+    const res =
+      umailMode === 'register'
+        ? await registerUmail({
+            umail,
+            password: umailPassword,
+            displayName: umailName.trim() || local,
+          })
+        : await loginUmail({
+            umail,
+            password: umailPassword,
+          });
+    setBusy(false);
+    if (!res.ok) {
+      setNotice(res.message);
+      return;
+    }
+    if (onRecoverySuccess) {
+      onRecoverySuccess(res.session);
+    } else {
+      onSuccess();
+    }
+  };
+
   if (step === 'welcome') {
     return (
       <div className="fixed inset-0 z-50 bg-[#0a0e17] text-[#f5f7fb] flex flex-col justify-between p-6 max-w-md mx-auto sm:my-6 sm:rounded-[28px] sm:border sm:border-white/10 overflow-hidden">
@@ -271,20 +319,32 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
           <button
             onClick={() => {
               setNotice('');
+              setUmailMode('login');
+              setStep('umail');
+            }}
+            className="w-full min-h-[48px] rounded-2xl qz-blue-btn text-white text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
+          >
+            <UmailLogo size={22} />
+            <span>Umail ilə daxil ol (@umail.com)</span>
+          </button>
+          <button
+            onClick={() => {
+              setNotice('');
               setStep('login');
             }}
-            className="w-full min-h-[48px] rounded-2xl qz-blue-btn text-white text-sm font-semibold transition-all cursor-pointer"
+            className="w-full min-h-[46px] rounded-2xl bg-[#161e2e] border border-white/10 text-[#f5f7fb] text-sm font-semibold hover:bg-[#1e283d] transition-colors cursor-pointer"
           >
             E-poçt və şifrə ilə daxil ol
           </button>
           <button
             onClick={() => {
               setNotice('');
-              setStep('register');
+              setUmailMode('register');
+              setStep('umail');
             }}
-            className="w-full min-h-[48px] rounded-2xl bg-[#161e2e] border border-white/10 text-[#f5f7fb] text-sm font-semibold hover:bg-[#1e283d] transition-colors cursor-pointer"
+            className="w-full min-h-[46px] rounded-2xl bg-[#131a28] border border-white/10 text-[#dbe4f0] text-sm font-semibold hover:bg-[#1e283d] transition-colors cursor-pointer"
           >
-            {s.createAccount}
+            Yeni Umail yarat (kodsuz, sadə)
           </button>
 
           <div className="flex items-center gap-3 text-[11px] text-[#64748b] pt-1">
@@ -327,7 +387,121 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
           <ArrowLeft className="w-5 h-5" />
         </button>
 
-        {step === 'recovery' ? (
+        {step === 'umail' ? (
+          <div className="space-y-5 pt-2">
+            <div className="flex justify-center">
+              <UmailLogo size={72} className="shadow-xl shadow-sky-500/20 rounded-[20px]" />
+            </div>
+            <div className="text-center space-y-1">
+              <h1 className="font-display text-2xl font-bold text-white">Umail</h1>
+              <p className="text-xs text-[#8b95a7] max-w-xs mx-auto">
+                Sadə @umail.com və şifrə — təsdiq kodu yoxdur. Məktublar Ayarlar → Umail bölməsinə düşür.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 p-1 rounded-xl bg-[#131a28] border border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  setNotice('');
+                  setUmailMode('login');
+                }}
+                className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  umailMode === 'login' ? 'bg-[#2563eb] text-white' : 'text-[#9aa4b5] hover:text-white'
+                }`}
+              >
+                Daxil ol
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNotice('');
+                  setUmailMode('register');
+                }}
+                className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  umailMode === 'register' ? 'bg-[#2563eb] text-white' : 'text-[#9aa4b5] hover:text-white'
+                }`}
+              >
+                Yeni Umail yarat
+              </button>
+            </div>
+
+            <form onSubmit={handleUmailSubmit} className="space-y-4">
+              {umailMode === 'register' && (
+                <div className="space-y-1.5">
+                  <label className="text-xs text-[#8b95a7]">Adınız (istəyə bağlı)</label>
+                  <input
+                    value={umailName}
+                    onChange={(e) => setUmailName(e.target.value)}
+                    placeholder="Məs: Uveys"
+                    maxLength={60}
+                    className="w-full min-h-[48px] px-4 rounded-xl bg-[#131a28] border border-white/10 text-sm text-white placeholder:text-[#64748b] focus:outline-none focus:border-[#38bdf8]"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="text-xs text-[#8b95a7]">Umail ünvanı</label>
+                <div className="flex items-center rounded-xl bg-[#131a28] border border-[#2f7cf6]/60 focus-within:border-[#38bdf8] overflow-hidden">
+                  <input
+                    required
+                    value={umailHandle}
+                    onChange={(e) => setUmailHandle(formatUmailPreview(e.target.value))}
+                    placeholder="uveys"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    className="flex-1 min-w-0 min-h-[48px] px-4 bg-transparent text-sm text-white placeholder:text-[#64748b] focus:outline-none"
+                  />
+                  <span className="px-3.5 py-2 text-xs font-semibold text-[#38bdf8] bg-white/[0.04] border-l border-white/10 shrink-0">
+                    @umail.com
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs text-[#8b95a7]">Şifrə (sadə, min. 4 simvol)</label>
+                <div className="relative">
+                  <input
+                    required
+                    type={showPw ? 'text' : 'password'}
+                    value={umailPassword}
+                    onChange={(e) => setUmailPassword(e.target.value)}
+                    placeholder="••••"
+                    minLength={4}
+                    maxLength={64}
+                    className="w-full min-h-[48px] px-4 pr-11 rounded-xl bg-[#131a28] border border-white/10 text-sm text-white placeholder:text-[#64748b] focus:outline-none focus:border-[#38bdf8]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPw((v) => !v)}
+                    aria-label="Toggle password"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8b95a7] hover:text-white cursor-pointer"
+                  >
+                    {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {notice && (
+                <p className="text-xs text-rose-200 bg-rose-500/10 border border-rose-500/25 rounded-xl p-3 leading-relaxed">
+                  {notice}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full min-h-[48px] rounded-2xl qz-blue-btn text-white text-sm font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {busy
+                  ? 'Gözləyin...'
+                  : umailMode === 'register'
+                    ? 'Umail yarat və daxil ol'
+                    : 'Umail ilə daxil ol'}
+              </button>
+            </form>
+          </div>
+        ) : step === 'recovery' ? (
           <div className="space-y-5 pt-2">
             <div className="w-16 h-16 rounded-full bg-[#161e2e] border border-white/10 mx-auto flex items-center justify-center text-[#38bdf8]">
               <KeyRound className="w-7 h-7" />
@@ -645,7 +819,17 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
       </div>
 
       <div className="pt-6 text-center text-xs text-[#8b95a7]">
-        {step === 'reset' || step === 'recovery' ? (
+        {step === 'umail' ? (
+          <button
+            onClick={() => {
+              setNotice('');
+              setStep('welcome');
+            }}
+            className="text-[#3b82f6] font-medium hover:underline cursor-pointer"
+          >
+            ← Başqa giriş üsulu seç
+          </button>
+        ) : step === 'reset' || step === 'recovery' ? (
           <button
             onClick={() => {
               setNotice('');

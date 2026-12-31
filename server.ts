@@ -39,6 +39,19 @@ import {
   handleGetUveysVideoQuota,
   handleStreamUveysVideo,
 } from './server-uveys-video.js';
+import {
+  handleUmailClaimAddress,
+  handleUmailDelete,
+  handleUmailGetMailbox,
+  handleUmailLogin,
+  handleUmailMarkRead,
+  handleUmailRegister,
+  handleUmailSend,
+  resolveUmailCallerFromToken,
+} from './server-umail.js';
+import { registerExtraTokenResolver } from './server-recovery.js';
+
+registerExtraTokenResolver(resolveUmailCallerFromToken);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1796,6 +1809,37 @@ async function startServer() {
 
   app.get('/api/uveys/video/stream/:id', (req: Request, res: Response) => {
     void handleStreamUveysVideo(req, res);
+  });
+
+  // ==========================================================
+  // Umail (@umail.com) sadə giriş, qeydiyyat və poçt qutusu
+  // ==========================================================
+  app.post('/api/umail/register', (req: Request, res: Response) => {
+    void handleUmailRegister(req, res);
+  });
+
+  app.post('/api/umail/login', (req: Request, res: Response) => {
+    void handleUmailLogin(req, res);
+  });
+
+  app.get('/api/umail/me', (req: Request, res: Response) => {
+    void handleUmailGetMailbox(req, res);
+  });
+
+  app.post('/api/umail/claim', (req: Request, res: Response) => {
+    void handleUmailClaimAddress(req, res);
+  });
+
+  app.post('/api/umail/send', (req: Request, res: Response) => {
+    void handleUmailSend(req, res);
+  });
+
+  app.patch('/api/umail/messages/:id/read', (req: Request, res: Response) => {
+    void handleUmailMarkRead(req, res);
+  });
+
+  app.delete('/api/umail/messages/:id', (req: Request, res: Response) => {
+    void handleUmailDelete(req, res);
   });
 
   // Unknown API routes return clean JSON 404 (never HTML fallback)

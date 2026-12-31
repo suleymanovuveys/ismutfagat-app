@@ -2990,6 +2990,7 @@ function QaimZekiApp() {
             showToast('Xoş gəldin!');
           }}
           onRecoverySuccess={(session: RecoverySessionInfo) => {
+            const isUmailSession = session.token.startsWith('uml.');
             setRecoveryUserEmail(session.account.email || null);
             setCurrentProfile({
               uid: session.account.uid,
@@ -3004,9 +3005,14 @@ function QaimZekiApp() {
             });
             setShowAuthScreens(false);
             setReturnToAuthAfterLang(false);
-            setSettingsInitialPage('accountAbout');
-            setActiveView('settings');
-            showToast('Bərpa kodu ilə daxil oldunuz');
+            if (isUmailSession) {
+              setActiveView('home');
+              showToast(`Umail ilə daxil oldunuz: ${session.account.email}`);
+            } else {
+              setSettingsInitialPage('accountAbout');
+              setActiveView('settings');
+              showToast('Bərpa kodu ilə daxil oldunuz');
+            }
           }}
           onClose={() => setShowAuthScreens(false)}
         />
