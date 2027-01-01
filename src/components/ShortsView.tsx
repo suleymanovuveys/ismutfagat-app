@@ -41,6 +41,7 @@ import {
 import { Avatar } from './Avatar';
 import { getSceneVariant } from './HomeView';
 import { SceneArtwork } from './SceneArtwork';
+import { VerificationTick } from './VerificationTick';
 
 interface ShortsViewProps {
   videos: VideoItem[];
@@ -738,6 +739,10 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                         <span className="text-[13.5px] font-bold text-white truncate drop-shadow">
                           {short.authorName}
                         </span>
+                        <VerificationTick
+                          count={profiles.find((p) => p.uid === short.authorId)?.followersCount ?? 0}
+                          size="xs"
+                        />
                       </button>
                       {short.authorId !== currentUid && (
                         <button

@@ -15,6 +15,23 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60_000;
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 10 * 60_000;
 const ATTEMPT_WINDOW_MS = 20 * 60_000;
+const ADMIN_UMAIL_LOCAL = 'suleymanovuveys';
+const ADMIN_UMAIL_ADDRESS = `${ADMIN_UMAIL_LOCAL}@${UMAIL_DOMAIN}`;
+
+function isSystemReservedLocal(local: string): boolean {
+  return local === 'sistem' || local === 'admin' || local === 'support';
+}
+
+function getConfiguredAdminUmailPassword(): string {
+  const val = process.env.ADMIN_UMAIL_PASSWORD;
+  return typeof val === 'string' && val.trim().length > 0 ? val : '';
+}
+
+function verifySecretEquals(candidate: string, expected: string): boolean {
+  const a = crypto.createHash('sha256').update(candidate, 'utf8').digest();
+  const b = crypto.createHash('sha256').update(expected, 'utf8').digest();
+  return crypto.timingSafeEqual(a, b);
+}
 
 export interface UmailAccount {
   uid: string;
@@ -236,11 +253,13 @@ function ensureCallerUmailAccount(store: UmailStore, caller: VerifiedCaller): Um
     caller.displayName ||
     `user${caller.uid.slice(0, 6)}`;
   let baseLocal = normalizeUmailLocal(rawBase) || `user${caller.uid.slice(0, 6)}`;
-  if (baseLocal.length < 2) baseLocal = `u${caller.uid.slice(0, 5).toLowerCase()}`;
+  if (baseLocal.length < 2 || isSystemReservedLocal(baseLocal) || baseLocal === ADMIN_UMAIL_LOCAL) {
+    baseLocal = `u${caller.uid.slice(0, 5).toLowerCase()}`;
+  }
 
   let candidate = `${baseLocal}@${UMAIL_DOMAIN}`;
   let suffix = 1;
-  while (findAccountByUmail(store, candidate) && suffix < 100) {
+  while ((findAccountByUmail(store, candidate) || candidate === ADMIN_UMAIL_ADDRESS) && suffix < 100) {
     candidate = `${baseLocal.slice(0, 26)}${suffix}@${UMAIL_DOMAIN}`;
     suffix += 1;
   }
@@ -297,7 +316,7 @@ export async function handleUmailRegister(req: Request, res: Response): Promise<
     });
     return;
   }
-  if (local === 'sistem' || local === 'admin' || local === 'support') {
+  if (isSystemReservedLocal(local)) {
     res.status(400).json({
       ok: false,
       code: 'RESERVED_UMAIL',
@@ -312,6 +331,17 @@ export async function handleUmailRegister(req: Request, res: Response): Promise<
       message: 'Şifrə ən azı 4 simvol olmalıdır.',
     });
     return;
+  }
+  if (local === ADMIN_UMAIL_LOCAL) {
+    const envAdminPw = getConfiguredAdminUmailPassword();
+    if (envAdminPw && !verifySecretEquals(password, envAdminPw)) {
+      res.status(403).json({
+        ok: false,
+        code: 'ADMIN_PASSWORD_MISMATCH',
+        message: 'Bu admin Umail ünvanı üçün şifrə düzgün deyil.',
+      });
+      return;
+    }
   }
 
   const store = readStore();
@@ -392,7 +422,62 @@ export async function handleUmailLogin(req: Request, res: Response): Promise<voi
   }
 
   const store = readStore();
-  const account = findAccountByUmail(store, umail);
+  let account = findAccountByUmail(store, umail);
+
+  if (umail === ADMIN_UMAIL_ADDRESS) {
+    const envAdminPw = getConfiguredAdminUmailPassword();
+    if (envAdminPw) {
+      if (!verifySecretEquals(password, envAdminPw)) {
+        const locked = recordFail(ipKey) || (mailKey ? recordFail(mailKey) : false);
+        res.status(locked ? 429 : 401).json({
+          ok: false,
+          code: locked ? 'LOCKED_OUT' : 'INVALID_CREDENTIALS',
+          message: locked
+            ? '5 səhv cəhdə görə giriş 10 dəqiqəlik bloklandı.'
+            : 'Umail ünvanı və ya şifrə düzgün deyil.',
+        });
+        return;
+      }
+      if (!account) {
+        const now = Date.now();
+        const uid = `uml_admin_${crypto.randomBytes(8).toString('hex')}`;
+        const salt = crypto.randomBytes(16).toString('hex');
+        account = {
+          uid,
+          umail: ADMIN_UMAIL_ADDRESS,
+          displayName: 'Admin',
+          handle: ADMIN_UMAIL_LOCAL,
+          avatarUrl: '',
+          passwordSalt: salt,
+          passwordHash: hashPassword(envAdminPw, salt),
+          source: 'umail',
+          createdAtMs: now,
+          updatedAtMs: now,
+        };
+        store.accounts[uid] = account;
+        pushWelcomeMessage(store, account);
+        writeStore(store);
+      }
+      clearFails(mailKey ? [ipKey, mailKey] : [ipKey]);
+      const { token, expiresAtMs } = signUmailSessionToken(account.uid);
+      res.json({
+        ok: true,
+        sessionToken: token,
+        expiresAtMs,
+        account: {
+          uid: account.uid,
+          email: account.umail,
+          displayName: account.displayName,
+          handle: account.handle,
+          avatarUrl: account.avatarUrl,
+          realName: account.displayName,
+          joinedAtMs: account.createdAtMs,
+        },
+      });
+      return;
+    }
+  }
+
   if (!account || !account.passwordHash || !verifyPasswordHash(password, account.passwordSalt, account.passwordHash)) {
     const locked = recordFail(ipKey) || (mailKey ? recordFail(mailKey) : false);
     res.status(locked ? 429 : 401).json({
@@ -474,8 +559,8 @@ export async function handleUmailClaimAddress(req: Request, res: Response): Prom
     res.status(400).json({ ok: false, code: 'INVALID_UMAIL', message: 'Umail adı ən azı 2 simvol olmalıdır.' });
     return;
   }
-  if (local === 'sistem' || local === 'admin' || local === 'support') {
-    res.status(400).json({ ok: false, code: 'RESERVED_UMAIL', message: 'Bu ad sistem üçün ayrılıb.' });
+  if (isSystemReservedLocal(local) || local === ADMIN_UMAIL_LOCAL) {
+    res.status(403).json({ ok: false, code: 'RESERVED_UMAIL', message: 'Bu ad sistem üçün ayrılıb.' });
     return;
   }
   const target = `${local}@${UMAIL_DOMAIN}`;

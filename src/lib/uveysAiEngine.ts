@@ -2175,9 +2175,9 @@ export function answerUveysQuestion(
     };
   }
 
-  // 10) Identity (only when asking about UveysAI itself, never hijack "Google nə vaxt yaranıb?" or "ChatGPT nədir?")
+  // 10) Identity (strictly when asking directly about UveysAI itself — never hijack real questions mentioning UveysAI)
   if (
-    /(sen\s+kimsen|uveysai|uveys\s+ai|seni\s+kim|kim\s+(?:yaratdi|duzelt|qurdu)\s+seni|sen\s+google|sen\s+gemini|sen\s+chatgpt|sen\s+nece\s+isleyir|ozun\s+haqqinda|bacariqlarin)/.test(
+    /^(?:sen\s+kimsen|uveysai\s+kimdir|uveys\s+ai\s+kimdir|uveysai\s+nedir|uveys\s+ai\s+nedir|seni\s+kim\s+(?:yaratdi|duzelt|qurdu)|kim\s+(?:yaratdi|duzelt|qurdu)\s+seni|sen\s+google\s+misen|sen\s+gemini\s+misen|sen\s+chatgpt\s+misen|sen\s+nece\s+isleyirsen|ozun\s+haqqinda|bacariqlarin\s+nelerdir)[\s!?.]*$/.test(
       q
     )
   ) {
@@ -2246,7 +2246,7 @@ export function answerUveysQuestion(
       nextMemory: { lastTopic: 'greeting', pendingQuiz: null },
     };
   }
-  if (/(necesen|neter|halin nece|islerin nece|ne var ne yox|yaxsisan|how are you)/.test(q)) {
+  if (/^(?:salam[,\s!]+)?(?:necesen|necesiz|netersen|halin\s+necedir|halin\s+nece|islerin\s+nece|ne\s+var\s+ne\s+yox|yaxsisan|yaxsisanmi|how\s+are\s+you)[\s!?.]*$/.test(q)) {
     return {
       text: `Əlayam, təşəkkür edirəm${displayName ? ` ${displayName}` : ''}! ismutfagat sistemini qoruyuram — ${diagnostics.length === 0 ? 'hər şey qaydasındadır' : `${diagnostics.length} xəta qeydi var`}. Sən necəsən?`,
       actions:
@@ -2422,7 +2422,7 @@ export function answerUveysQuestion(
         score += kw.includes(' ') ? 4 : 2;
       }
     }
-    const minReq = entry.minScore ?? 2;
+    const minReq = Math.max(entry.minScore ?? 2, qTokens.size >= 4 ? 4 : 2);
     if (score >= minReq && score > bestScore) {
       bestScore = score;
       bestEntry = entry;

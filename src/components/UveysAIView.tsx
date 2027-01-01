@@ -13,6 +13,7 @@ import {
   Crown,
   Film,
   Globe,
+  History,
   Image as ImageIcon,
   Languages,
   MessageSquare,
@@ -25,6 +26,7 @@ import {
   ShieldCheck,
   Sparkles,
   Square,
+  SquarePen,
   Trash2,
   Video,
   Volume2,
@@ -44,10 +46,16 @@ import {
   type ModerationLogEntry,
   type UveysChatAction,
   type UveysChatMessage,
-  clearUveysChatHistory,
-  loadUveysChatHistory,
-  saveUveysChatHistory,
 } from '../lib/moderationStore';
+import {
+  type UveysChatThread,
+  clearAllAccountThreads,
+  deleteAccountThread,
+  loadAccountMemory,
+  loadAccountThreads,
+  saveAccountMemory,
+  upsertAccountThread,
+} from '../lib/uveysChatHistory';
 import {
   type ProCurrency,
   type ScheduledAiMessage,
@@ -76,6 +84,7 @@ import {
   type UveysHistoryTurn,
   type UveysImageAttachment,
 } from '../lib/uveysServerClient';
+import { type AppLang, t } from '../lib/i18n';
 import { Avatar } from './Avatar';
 import { InlineGeneratedImageCard, InlinePhotoEditorCard } from './UveysInlineImageCards';
 import { UveysAILogo } from './UveysAILogo';
@@ -120,23 +129,8 @@ interface UveysAIViewProps {
   onBack?: () => void;
 }
 
-const MEMORY_KEY = 'uveysai_memory_v1';
-
-function loadMemory(): UveysChatMemory {
-  try {
-    const raw = localStorage.getItem(MEMORY_KEY);
-    return raw ? (JSON.parse(raw) as UveysChatMemory) : {};
-  } catch {
-    return {};
-  }
-}
-
-function saveMemory(mem: UveysChatMemory) {
-  try {
-    localStorage.setItem(MEMORY_KEY, JSON.stringify(mem));
-  } catch {
-    // ignore
-  }
+function makeThreadId(): string {
+  return `thr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
 function renderInlineMarkdown(text: string): React.ReactNode {
@@ -422,6 +416,7 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
   onNotify,
   onBack,
 }) => {
+  const s = t((lang as AppLang) || 'az');
   const [showPro, setShowPro] = useState(false);
   const [showVideoCall, setShowVideoCall] = useState(false);
   const [showVideoStudio, setShowVideoStudio] = useState(false);
@@ -447,8 +442,14 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [testText, setTestText] = useState('');
   const [testResult, setTestResult] = useState<ModerationResult | null>(null);
-  const [memory, setMemory] = useState<UveysChatMemory>(loadMemory);
-  const [messages, setMessages] = useState<UveysChatMessage[]>(() => loadUveysChatHistory());
+  const accountUid = currentUser?.uid || null;
+  const [showHistory, setShowHistory] = useState(false);
+  const [historySearch, setHistorySearch] = useState('');
+  const [threads, setThreads] = useState<UveysChatThread[]>(() => loadAccountThreads(accountUid));
+  const [activeThreadId, setActiveThreadId] = useState<string>(() => makeThreadId());
+  const [memory, setMemory] = useState<UveysChatMemory>(() => loadAccountMemory(accountUid));
+  const [messages, setMessages] = useState<UveysChatMessage[]>([]);
+  const lastAccountUidRef = useRef<string | null>(accountUid);
 
   // Pro Scheduler Form State
   const recipients = useMemo(
@@ -501,13 +502,37 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
     }
   }, [recipients, selectedRecipientUid]);
 
+  // Strictly isolate UveysAI chats & reset active view when switching accounts
   useEffect(() => {
-    saveUveysChatHistory(messages);
-  }, [messages]);
+    if (lastAccountUidRef.current === accountUid) return;
+    lastAccountUidRef.current = accountUid;
+    streamAbortRef.current?.abort();
+    streamAbortRef.current = null;
+    reqIdRef.current += 1;
+    setStreamingMsgId(null);
+    setThinking(false);
+    setLoadingMode('idle');
+    setInput('');
+    setPendingPhoto(null);
+    setShowHistory(false);
+    setShowPro(false);
+    setShowQuickDrawer(false);
+    setActiveThreadId(makeThreadId());
+    setMessages([]);
+    setThreads(loadAccountThreads(accountUid));
+    setMemory(loadAccountMemory(accountUid));
+  }, [accountUid]);
+
+  // Persist current conversation into this account's history list
+  useEffect(() => {
+    if (messages.length === 0) return;
+    const updated = upsertAccountThread(accountUid, activeThreadId, messages);
+    setThreads(updated);
+  }, [accountUid, activeThreadId, messages]);
 
   useEffect(() => {
-    saveMemory(memory);
-  }, [memory]);
+    saveAccountMemory(accountUid, memory);
+  }, [accountUid, memory]);
 
   useEffect(() => {
     if (!showPro) {
@@ -578,10 +603,10 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
     const currentReqId = ++reqIdRef.current;
     const recentHistory: UveysHistoryTurn[] = messages
       .filter((m) => m.sourceMode !== 'error' && m.text.trim().length > 0 && !isHebrewBlocked(m.text))
-      .slice(-14)
+      .slice(-8)
       .map((m) => ({
         role: m.role,
-        text: m.text.slice(0, 1400),
+        text: m.text.slice(0, 900),
       }));
 
     const hasImage = Boolean(attached);
@@ -614,7 +639,7 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
 
     // 0) Hard block: Hebrew / Israeli language is not supported
     if (isHebrewBlocked(text)) {
-      const refusal = getHebrewRefusal(memory.preferredLang || lang || 'az');
+      const refusal = getHebrewRefusal(lang || memory.preferredLang || 'az');
       pushMessage({
         id: nextMsgId('a'),
         role: 'assistant',
@@ -691,10 +716,15 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
       return;
     }
 
-    // 3b) 0ms Deterministic Fast-Path (verified math, roots, powers, percentages, unit conversions,
-    // translations, Qaimzəki entities, AZ alphabet, H2O, classic logic puzzles) — 100% exact & saves AI quota
+    // 3b) 0ms Deterministic Fast-Path strictly for pure math, units, dates, passwords, and games.
+    // All real questions go directly to the AI brain so replies stay accurate and on-topic.
     const explicitSearch = Boolean(opts?.forceWebSearch || isExplicitWebSearch(text));
-    if (!hasImage && !explicitSearch && !shouldAutoSearchWeb(text)) {
+    const looksLikePureUtility =
+      /^[\d\s+\-*/%^():.,=√?]+$/.test(text) ||
+      /(?:\d+\s*(?:[-–]?(?:[üu]n|in|nin|nun))?\s*\d+(?:[.,]\d+)?\s*%|kvadrat\s*k[öo]k|k[öo]kalt[ıi]|sqrt\s*\d|\d+\s*(?:[-–]?(?:in|un|nin|nun))?\s*(?:kvadrat[ıi]|kubu)|(?:^|\s)\d+\s*(?:vur|b[öo]l|[üu]st[əe]g[əe]l|[çc][ıi]x)\s*\d+|şifr[əe]\s*yarat|sifre\s*yarat|parol\s*yarat|q[əe]pik\s*at|z[əe]r\s*at|saat\s*ne[çc][əe]|tarix\s*n[əe]dir|bu\s*g[üu]n\s*ay[ıi]n|n[əe]\s*vaxt\s*(?:qurul|yaran|yarad[ıi]l))/i.test(
+        text
+      );
+    if (!hasImage && !explicitSearch && !shouldAutoSearchWeb(text) && looksLikePureUtility) {
       const fastReply = answerUveysQuestion(
         text,
         contextSnapshot,
@@ -730,7 +760,7 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
       const searchRes = await searchUveysWeb({
         query: text,
         history: recentHistory,
-        preferredLang: memory.preferredLang || lang || 'az',
+        preferredLang: lang || memory.preferredLang || 'az',
       });
       if (reqIdRef.current !== currentReqId) return;
       if (searchRes.ok) {
@@ -804,7 +834,7 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
           {
             message: text,
             history: recentHistory,
-            preferredLang: memory.preferredLang || lang || 'az',
+            preferredLang: lang || memory.preferredLang || 'az',
             mode: aiMode,
             image: imagePayload,
             appContext: appContextPayload,
@@ -879,7 +909,7 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
           const brainRes = await askUveysBrain({
             message: text,
             history: recentHistory,
-            preferredLang: memory.preferredLang || lang || 'az',
+            preferredLang: lang || memory.preferredLang || 'az',
             mode: aiMode,
             image: imagePayload,
             appContext: appContextPayload,
@@ -1118,14 +1148,50 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
   };
 
   const handleResetChat = () => {
+    streamAbortRef.current?.abort();
+    streamAbortRef.current = null;
     reqIdRef.current += 1;
+    setStreamingMsgId(null);
     setThinking(false);
     setLoadingMode('idle');
-    clearUveysChatHistory();
+    setActiveThreadId(makeThreadId());
     setMessages([]);
-    setMemory({});
+    setMemory((prev) => ({ ...prev, pendingQuiz: null, lastTopic: undefined }));
     setShowQuickDrawer(false);
+    setShowHistory(false);
     setShowPro(false);
+  };
+
+  const handleOpenThread = (thread: UveysChatThread) => {
+    streamAbortRef.current?.abort();
+    streamAbortRef.current = null;
+    reqIdRef.current += 1;
+    setStreamingMsgId(null);
+    setThinking(false);
+    setLoadingMode('idle');
+    setActiveThreadId(thread.id);
+    setMessages(thread.messages);
+    setShowHistory(false);
+    setShowPro(false);
+    setShowQuickDrawer(false);
+  };
+
+  const handleDeleteThread = (threadId: string) => {
+    const updated = deleteAccountThread(accountUid, threadId);
+    setThreads(updated);
+    if (activeThreadId === threadId) {
+      setActiveThreadId(makeThreadId());
+      setMessages([]);
+    }
+    onNotify?.('Söhbət tarixçədən silindi');
+  };
+
+  const handleClearAllHistory = () => {
+    clearAllAccountThreads(accountUid);
+    setThreads([]);
+    setActiveThreadId(makeThreadId());
+    setMessages([]);
+    onNotify?.('Bütün söhbət tarixçəsi təmizləndi');
   };
 
   const handleTestCheck = (e: React.FormEvent) => {
@@ -1256,42 +1322,76 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
               <p className="text-[11px] text-[#8b95a7] leading-tight truncate">
                 {showPro
                   ? isPro
-                    ? `${pendingCount} gözləyən mesaj`
+                    ? `${pendingCount}`
                     : activePrice.label
-                  : 'Hər şey bir söhbətdə'}
+                  : s.uveysSubtitle}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {!showPro && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowHistory((v) => !v)}
+                  aria-label={s.uveysHistory}
+                  title={s.uveysHistory}
+                  className={`relative h-9 w-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                    showHistory
+                      ? 'bg-[#2563eb] border-[#3b82f6] text-white keep-white'
+                      : 'bg-[#131823] border-white/[0.08] text-[#cbd5e1] hover:text-white hover:bg-[#1a2234]'
+                  }`}
+                >
+                  <History className="w-4 h-4" />
+                  {threads.length > 0 && !showHistory && (
+                    <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-0.5 rounded-full bg-[#2563eb] text-white keep-white text-[9px] font-bold leading-[15px] text-center tabular-nums">
+                      {threads.length > 99 ? '99+' : threads.length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetChat}
+                  aria-label={s.uveysNewChat}
+                  title={s.uveysNewChat}
+                  className="h-9 w-9 rounded-xl bg-[#131823] border border-white/[0.08] text-[#cbd5e1] hover:text-white hover:bg-[#1a2234] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                >
+                  <SquarePen className="w-4 h-4" />
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => setShowVideoStudio(true)}
-              aria-label="AI Video yarat"
+              aria-label={s.uveysCreateVideo}
               className="h-9 px-2.5 sm:px-3 rounded-xl bg-[#2563eb]/20 border border-[#3b82f6]/45 text-[#93c5fd] hover:bg-[#2563eb]/30 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
             >
               <Film className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Video yarat</span>
+              <span className="hidden sm:inline">{s.uveysVideo}</span>
             </button>
             <button
               type="button"
               onClick={() => setShowVideoCall(true)}
-              aria-label="Robotla görüntülü danış"
-              className="h-9 px-2.5 sm:px-3 rounded-xl bg-[#22d3ee]/12 border border-[#38bdf8]/40 text-[#38bdf8] hover:bg-[#22d3ee]/20 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+              aria-label={s.uveysCall}
+              className="h-9 w-9 sm:w-auto sm:px-3 rounded-xl bg-[#22d3ee]/12 border border-[#38bdf8]/40 text-[#38bdf8] hover:bg-[#22d3ee]/20 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
             >
               <Video className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Görüntülü</span>
+              <span className="hidden sm:inline">{s.uveysCall}</span>
             </button>
             <button
-              onClick={() => setShowPro((v) => !v)}
-              className={`relative h-9 px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+              onClick={() => {
+                setShowHistory(false);
+                setShowPro((v) => !v);
+              }}
+              className={`relative h-9 px-2.5 sm:px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
                 showPro || isPro
                   ? 'bg-amber-500 border-amber-500 text-[#0a0e17]'
                   : 'bg-amber-500/10 border-amber-500/35 text-amber-400 hover:bg-amber-500/20'
               }`}
             >
               <Crown className="w-3.5 h-3.5" />
-              <span>Pro</span>
+              <span className="hidden sm:inline">Pro</span>
               {isPro && pendingCount > 0 && (
                 <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-[#0a0e17] text-amber-400 text-[9px] font-bold leading-[16px] text-center tabular-nums">
                   {pendingCount}
@@ -1301,6 +1401,124 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
           </div>
         </div>
       </header>
+
+      {/* Per-account UveysAI History Drawer */}
+      {showHistory && !showPro && (
+        <div
+          className="fixed inset-0 z-40 bg-black/65 backdrop-blur-xs flex"
+          onClick={() => setShowHistory(false)}
+        >
+          <div
+            className="w-full max-w-xs h-full bg-[#0d1320] border-r border-white/[0.08] flex flex-col shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 h-14 border-b border-white/[0.07] flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <History className="w-4 h-4 text-[#38bdf8] shrink-0" />
+                <h2 className="text-sm font-bold text-white truncate">{s.uveysHistory}</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowHistory(false)}
+                aria-label={s.uveysClose}
+                className="w-8 h-8 rounded-lg bg-white/[0.05] text-[#94a3b8] hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 space-y-2 border-b border-white/[0.06] shrink-0">
+              <button
+                type="button"
+                onClick={handleResetChat}
+                className="w-full h-9 rounded-xl qz-blue-btn text-white keep-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <SquarePen className="w-3.5 h-3.5" />
+                <span>{s.uveysStartNewChat}</span>
+              </button>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[#64748b] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder={s.uveysSearchHistory}
+                  className="w-full h-8 pl-8 pr-3 rounded-lg bg-[#0a0e17] border border-white/[0.08] text-xs text-white placeholder:text-[#64748b] outline-none focus:border-[#38bdf8]"
+                />
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+              {threads
+                .filter((thr) => {
+                  const q = historySearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    thr.title.toLowerCase().includes(q) ||
+                    thr.messages.some((m) => m.text.toLowerCase().includes(q))
+                  );
+                })
+                .map((thr) => {
+                  const isActive = thr.id === activeThreadId;
+                  return (
+                    <div
+                      key={thr.id}
+                      className={`group flex items-center gap-2 px-2.5 py-2 rounded-xl border transition-colors ${
+                        isActive
+                          ? 'bg-[#2563eb]/20 border-[#3b82f6]/50'
+                          : 'bg-[#131823]/70 border-white/[0.05] hover:border-white/15'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleOpenThread(thr)}
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                      >
+                        <p className="text-xs font-semibold text-white truncate">{thr.title}</p>
+                        <p className="text-[10px] text-[#8b95a7] tabular-nums mt-0.5">
+                          {thr.messages.length} mesaj ·{' '}
+                          {new Date(thr.updatedAtMs).toLocaleDateString('az-AZ', {
+                            day: '2-digit',
+                            month: 'short',
+                          })}
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteThread(thr.id)}
+                        aria-label="Söhbəti sil"
+                        className="w-7 h-7 rounded-lg text-[#64748b] hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              {threads.length === 0 && (
+                <div className="py-12 px-4 text-center space-y-2">
+                  <MessageSquare className="w-7 h-7 text-[#475569] mx-auto" />
+                  <p className="text-xs text-[#8b95a7]">
+                    {s.uveysNoHistory}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {threads.length > 0 && (
+              <div className="p-3 border-t border-white/[0.06] shrink-0">
+                <button
+                  type="button"
+                  onClick={handleClearAllHistory}
+                  className="w-full h-8 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-[11px] font-semibold text-rose-300 flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{s.uveysClearHistory}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="flex-1 min-h-0 flex flex-col max-w-3xl w-full mx-auto">
 
@@ -1312,15 +1530,14 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
               <div className="min-h-full flex flex-col items-center justify-center text-center py-8 px-2">
                 <UveysAILogo size="lg" className="shadow-[0_10px_28px_rgba(37,99,235,0.28)] mb-4" />
                 <h2 className="font-display text-xl font-bold text-white">
-                  Salam
+                  {s.uveysEmptyGreeting}
                   {memory.rememberedName || currentUser?.displayName
                     ? `, ${memory.rememberedName || currentUser?.displayName}`
                     : ''}
                   !
                 </h2>
                 <p className="text-xs text-[#8b95a7] max-w-xs mt-1.5 leading-relaxed">
-                  Hər şey bir söhbətdədir — sual ver, şəkil yarat və ya yükləyib düzəlt, xətaları
-                  yoxla və qayda skanı et.
+                  {s.uveysEmptyDesc}
                 </p>
 
                 <div className="grid grid-cols-2 gap-2 w-full max-w-sm mt-6">
@@ -1888,12 +2105,12 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
           <div className="shrink-0 flex items-center gap-1.5 px-3 pt-2 pb-1 overflow-x-auto no-scrollbar border-t border-white/[0.06] bg-[#0a0e17]">
             {(
               [
-                { id: 'general', label: 'Ümumi', icon: Sparkles },
-                { id: 'deep', label: 'Dərin', icon: Brain },
-                { id: 'code', label: 'Kod', icon: Code2 },
-                { id: 'script', label: 'Ssenari', icon: MessageSquare },
-                { id: 'translate', label: 'Tərcümə', icon: Languages },
-                { id: 'study', label: 'Dərs', icon: BookOpen },
+                { id: 'general', label: s.uveysModeGeneral, icon: Sparkles },
+                { id: 'deep', label: s.uveysModeDeep, icon: Brain },
+                { id: 'code', label: s.uveysModeCode, icon: Code2 },
+                { id: 'script', label: s.uveysModeScript, icon: MessageSquare },
+                { id: 'translate', label: s.uveysModeTranslate, icon: Languages },
+                { id: 'study', label: s.uveysModeStudy, icon: BookOpen },
               ] as const
             ).map(({ id, label, icon: Icon }) => {
               const active = aiMode === id;
@@ -1919,7 +2136,7 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
               className="h-7 px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer border bg-gradient-to-r from-[#2563eb]/25 to-[#0ea5e9]/20 border-[#3b82f6]/50 text-[#93c5fd] hover:text-white"
             >
               <Film className="w-3 h-3" />
-              <span>Video yarat</span>
+              <span>{s.uveysCreateVideo}</span>
             </button>
           </div>
 
@@ -2078,18 +2295,18 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                 }}
                 placeholder={
                   pendingPhoto
-                    ? 'Bu şəkil haqqında nə soruşmaq istəyirsən?...'
+                    ? s.uveysAskPlaceholder
                     : aiMode === 'deep'
-                      ? 'Dərin analiz üçün sualını yaz...'
+                      ? `${s.uveysModeDeep} — ${s.uveysAskPlaceholder}`
                       : aiMode === 'code'
-                        ? 'Hansı kodu yazaq və ya düzəldək?...'
+                        ? `${s.uveysModeCode} — ${s.uveysAskPlaceholder}`
                         : aiMode === 'script'
-                          ? 'Video mövzusu və ya ssenari yaz...'
+                          ? `${s.uveysModeScript} — ${s.uveysAskPlaceholder}`
                           : aiMode === 'translate'
-                            ? 'Tərcümə olunacaq mətni yaz...'
+                            ? `${s.uveysModeTranslate} — ${s.uveysAskPlaceholder}`
                             : aiMode === 'study'
-                              ? 'Hansı mövzunu izah edim?...'
-                              : 'Sual ver, şəkil göndər, axtar və ya video yarat...'
+                              ? `${s.uveysModeStudy} — ${s.uveysAskPlaceholder}`
+                              : s.uveysAskPlaceholder
                 }
                 className="flex-1 bg-transparent text-[13.5px] text-white placeholder:text-[#6f7b91] outline-none resize-none max-h-[108px] py-2 leading-snug"
               />

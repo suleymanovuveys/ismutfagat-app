@@ -83,8 +83,8 @@ import {
   WORLD_COUNTRIES,
   detectLocalCountry,
   getCountryDisplayName,
-  getCountryFlag,
 } from '../lib/countryFlags';
+import { VerificationTick } from './VerificationTick';
 
 export interface PublishVideoMetaPayload {
   hashtags: string[];
@@ -381,9 +381,13 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
     [profileSettings, profile?.uid]
   );
   const detectedCountry = useMemo(() => detectLocalCountry(), []);
+  // Only display a country label if the user explicitly lives there (or for owner, their own detected country)
   const displayCountry =
     (activeSettings.country || '').trim() || (isOwner ? detectedCountry.nameAz : '');
-  const displayCountryFlag = getCountryFlag(displayCountry);
+  const verificationFollowerCount = Math.max(
+    channel?.subscribersCount ?? 0,
+    profile?.followersCount ?? 0
+  );
   const [draftSettings, setDraftSettings] = useState<ProfileSettings>(() => ({
     ...activeSettings,
     country: activeSettings.country || '',
@@ -1018,15 +1022,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
           <div className="pb-1 min-w-0 flex-1">
             <h1 className="font-display text-xl font-bold text-white flex items-center gap-1.5 min-w-0">
               <span className="truncate">{displayName}</span>
-              {displayCountryFlag && (
-                <span
-                  title={getCountryDisplayName(displayCountry)}
-                  aria-label={getCountryDisplayName(displayCountry)}
-                  className="shrink-0 text-[20px] leading-none select-none"
-                >
-                  {displayCountryFlag}
-                </span>
-              )}
+              <VerificationTick count={verificationFollowerCount} size="md" />
             </h1>
             <p className="text-xs text-[#8b95a7] truncate">
               {handle ? `@${handle}` : 'ismutfagat'}
@@ -1485,10 +1481,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
               </div>
               {displayCountry && (
                 <div className="flex items-center gap-2 text-[#cbd5e1]">
-                  {displayCountryFlag && (
-                    <span className="text-base leading-none">{displayCountryFlag}</span>
-                  )}
-                  <span>Ölkə: {getCountryDisplayName(displayCountry)}</span>
+                  <span>{s.countryLabel || 'Ölkə'}: {getCountryDisplayName(displayCountry)}</span>
                 </div>
               )}
             </div>
@@ -2269,17 +2262,17 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-[#94a3b8] mb-1">
-                    Yaşadığınız ölkə {getCountryFlag(editChCountry) ? `(${getCountryFlag(editChCountry)})` : ''}
+                    {s.yourCountry || 'Yaşadığınız ölkə'}
                   </label>
                   <select
                     value={editChCountry || ''}
                     onChange={(e) => setEditChCountry(e.target.value.slice(0, 40))}
                     className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#0a0e17] border border-white/10 text-sm text-white focus:outline-none focus:border-white/30"
                   >
-                    <option value="">Ölkə seçin (adın yanında bayraq görünəcək)</option>
+                    <option value="">{s.selectCountry || 'Ölkə seçin (@adın yanında göstəriləcək)'}</option>
                     {WORLD_COUNTRIES.map((c) => (
                       <option key={c.code} value={c.nameAz}>
-                        {c.flag} {c.nameAz}
+                        {c.nameAz}
                       </option>
                     ))}
                   </select>

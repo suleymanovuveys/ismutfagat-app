@@ -76,6 +76,7 @@ import { type SettingsPage, SettingsView } from './components/SettingsView';
 import {
   clearRecoverySessionToken,
   fetchAccountAbout,
+  getPersistedRecoverySession,
   hasActiveRecoverySession,
   type RecoverySessionInfo,
 } from './lib/accountRecoveryClient';
@@ -362,7 +363,7 @@ function QaimZekiApp() {
   const isAdminPowerUser =
     myAdminRole === 'super_admin' ||
     myAdminRole === 'moderator' ||
-    isPrimaryAdminEmail(auth.currentUser?.email);
+    isPrimaryAdminEmail(auth.currentUser?.email || recoveryUserEmail);
   const [reportTarget, setReportTarget] = useState<{
     targetType: ReportTargetType;
     targetId: string;
@@ -513,12 +514,38 @@ function QaimZekiApp() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       if (!user) {
+        const persisted = getPersistedRecoverySession();
+        if (persisted?.account) {
+          setRecoveryUserEmail(persisted.account.email || null);
+          const isLocalOnlyToken = Boolean(persisted.token?.startsWith('umlloc.'));
+          setMyAdminRole(
+            !isLocalOnlyToken && isPrimaryAdminEmail(persisted.account.email) ? 'super_admin' : null
+          );
+          setCurrentProfile((prev) =>
+            prev?.uid === persisted.account.uid
+              ? prev
+              : {
+                  uid: persisted.account.uid,
+                  displayName: persisted.account.displayName || 'ismutfagat Üzvü',
+                  handle: persisted.account.handle || '',
+                  bio: '',
+                  avatarUrl: persisted.account.avatarUrl || '',
+                  followersCount: 0,
+                  followingCount: 0,
+                  postsCount: 0,
+                  createdAt: persisted.account.joinedAtMs,
+                }
+          );
+          setAuthReady(true);
+          return;
+        }
         if (hasActiveRecoverySession()) {
           setAuthReady(true);
           return;
         }
         setCurrentProfile(null);
         setRecoveryUserEmail(null);
+        setMyAdminRole(null);
         setSavedVideoIds([]);
         setFollowingIds(new Set());
         setSubscribedIds(new Set());
@@ -649,7 +676,25 @@ function QaimZekiApp() {
         });
         loadPublicData();
       } catch (error) {
-        handleFirestoreError(error, OperationType.WRITE, `publicProfiles/${user.uid}`);
+        // Keep the signed-in user profile intact on transient network/Firestore errors
+        console.warn('Auth profile sync notice:', error);
+        setCurrentProfile((prev) =>
+          prev?.uid === user.uid
+            ? prev
+            : {
+                uid: user.uid,
+                displayName: (user.displayName || 'ismutfagat Üzvü').slice(0, 60),
+                handle: sanitizeHandle(
+                  (user.email || user.displayName || user.uid.slice(0, 8)).split('@')[0]
+                ),
+                bio: '',
+                avatarUrl: (user.photoURL || '').slice(0, 350000),
+                followersCount: 0,
+                followingCount: 0,
+                postsCount: 0,
+              }
+        );
+        setRecoveryUserEmail(user.email || null);
       } finally {
         setAuthReady(true);
       }
@@ -3016,6 +3061,19 @@ function QaimZekiApp() {
     return map;
   }, [profileSettingsByUid]);
 
+  const followerCountByUid = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const p of allProfiles) {
+      map[p.uid] = Math.max(map[p.uid] || 0, p.followersCount || 0);
+    }
+    for (const c of allChannels) {
+      if (c.ownerId) {
+        map[c.ownerId] = Math.max(map[c.ownerId] || 0, c.subscribersCount || 0);
+      }
+    }
+    return map;
+  }, [allProfiles, allChannels]);
+
   const hideTopBar =
     activeView === 'shorts' ||
     activeView === 'settings' ||
@@ -3058,6 +3116,7 @@ function QaimZekiApp() {
             lang={lang}
             subscribedIds={subscribedIds}
             countryByUid={countryByUid}
+            followerCountByUid={followerCountByUid}
             onOpenSearch={() => setShowSearchOverlay(true)}
             onOpenExplore={() => {
               setExploreTab('trend');
@@ -3177,6 +3236,7 @@ function QaimZekiApp() {
             seenStoryIds={seenStoryIds}
             videos={allVideos}
             countryByUid={countryByUid}
+            followerCountByUid={followerCountByUid}
             onSignIn={openAuth}
             onSelectConversation={setActiveConversationId}
             onStartConversation={handleStartConversation}
@@ -3306,7 +3366,7 @@ function QaimZekiApp() {
             fallbackEmail={auth.currentUser?.email || recoveryUserEmail}
             initialPage={settingsInitialPage}
             securityAuditContext={{
-              currentUserEmail: auth.currentUser?.email || null,
+              currentUserEmail: auth.currentUser?.email || recoveryUserEmail || null,
               myAdminRole,
               blockedUsersCount: blockedUserIds.size,
               rulesDeployed: true,
@@ -3344,6 +3404,7 @@ function QaimZekiApp() {
             onSignOut={async () => {
               clearRecoverySessionToken();
               setRecoveryUserEmail(null);
+              setMyAdminRole(null);
               setCurrentProfile(null);
               await signOut(auth).catch(() => {});
               setActiveView('home');
@@ -3569,7 +3630,11 @@ function QaimZekiApp() {
           onRecoverySuccess={(session: RecoverySessionInfo) => {
             const isUmailSession =
               session.token.startsWith('uml.') || session.token.startsWith('umlloc.');
+            const isLocalOnlyToken = session.token.startsWith('umlloc.');
             setRecoveryUserEmail(session.account.email || null);
+            setMyAdminRole(
+              !isLocalOnlyToken && isPrimaryAdminEmail(session.account.email) ? 'super_admin' : null
+            );
             setCurrentProfile({
               uid: session.account.uid,
               displayName: session.account.displayName,
@@ -3692,7 +3757,7 @@ function QaimZekiApp() {
         />
       )}
 
-      {/* Admin Moderation Confirmation Modal (sulleymanovuveys@gmail.com) */}
+      {/* Admin Moderation Confirmation Modal (suleymanovuveys@umail.com) */}
       <AdminActionModal
         target={adminActionTarget}
         onClose={() => setAdminActionTarget(null)}

@@ -10,7 +10,7 @@ import {
 import type { User } from 'firebase/auth';
 import { db, makeDocId } from './firebase';
 
-export const PRIMARY_ADMIN_EMAIL = 'sulleymanovuveys@gmail.com';
+export const PRIMARY_ADMIN_EMAIL = 'suleymanovuveys@umail.com';
 
 export function isPrimaryAdminEmail(email?: string | null): boolean {
   return typeof email === 'string' && email.trim().toLowerCase() === PRIMARY_ADMIN_EMAIL;

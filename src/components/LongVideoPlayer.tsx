@@ -43,6 +43,7 @@ import {
   removeOfflineVideo,
 } from '../lib/offlineVideos';
 import { translateTextViaServer } from '../lib/socialHubService';
+import { VerificationTick } from './VerificationTick';
 import { Avatar } from './Avatar';
 import { getSceneVariant } from './HomeView';
 import { SceneArtwork } from './SceneArtwork';
@@ -972,7 +973,10 @@ export const LongVideoPlayer: React.FC<LongVideoPlayerProps> = ({
               >
                 <Avatar src={video.authorAvatarUrl} name={video.authorName} size="sm" />
                 <div className="text-left min-w-0">
-                  <div className="text-sm font-semibold text-white truncate">{video.authorName}</div>
+                  <div className="text-sm font-semibold text-white flex items-center gap-1 min-w-0">
+                    <span className="truncate">{video.authorName}</span>
+                    <VerificationTick count={channel?.subscribersCount ?? 0} size="sm" />
+                  </div>
                   <div className="text-[11px] text-[#8b95a7] tabular-nums">
                     {channel ? formatCompactCount(channel.subscribersCount) : 0} {s.subscribers}
                   </div>

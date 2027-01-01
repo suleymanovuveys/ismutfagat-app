@@ -196,8 +196,8 @@ async function localRegisterUmail(payload: {
       message: 'Umail adı ən azı 2 simvol olmalıdır (yalnız hərf, rəqəm, nöqtə və tire).',
     };
   }
-  if (local === 'sistem' || local === 'admin' || local === 'support') {
-    return { ok: false, message: 'Bu Umail adı sistem üçün ayrılıb. Başqa ad seçin.' };
+  if (local === 'sistem' || local === 'admin' || local === 'support' || local === 'suleymanovuveys') {
+    return { ok: false, message: 'Bu Umail adı sistem üçün ayrılıb. Server bağlantısı tələb olunur.' };
   }
   if (payload.password.length < 4 || payload.password.length > 64) {
     return { ok: false, message: 'Şifrə ən azı 4 simvol olmalıdır.' };
@@ -232,21 +232,22 @@ async function localRegisterUmail(payload: {
   writeLocalStore(store);
 
   const { token, expiresAtMs } = makeLocalToken(uid);
-  setRecoverySessionToken(token, expiresAtMs);
+  const accountObj = {
+    uid: account.uid,
+    email: account.umail,
+    displayName: account.displayName,
+    handle: account.handle,
+    avatarUrl: '',
+    realName: account.displayName,
+    joinedAtMs: account.createdAtMs,
+  };
+  setRecoverySessionToken(token, expiresAtMs, accountObj);
   return {
     ok: true,
     session: {
       token,
       expiresAtMs,
-      account: {
-        uid: account.uid,
-        email: account.umail,
-        displayName: account.displayName,
-        handle: account.handle,
-        avatarUrl: '',
-        realName: account.displayName,
-        joinedAtMs: account.createdAtMs,
-      },
+      account: accountObj,
     },
   };
 }
@@ -271,21 +272,22 @@ async function localLoginUmail(payload: {
   }
 
   const { token, expiresAtMs } = makeLocalToken(account.uid);
-  setRecoverySessionToken(token, expiresAtMs);
+  const accountObj = {
+    uid: account.uid,
+    email: account.umail,
+    displayName: account.displayName,
+    handle: account.handle,
+    avatarUrl: '',
+    realName: account.displayName,
+    joinedAtMs: account.createdAtMs,
+  };
+  setRecoverySessionToken(token, expiresAtMs, accountObj);
   return {
     ok: true,
     session: {
       token,
       expiresAtMs,
-      account: {
-        uid: account.uid,
-        email: account.umail,
-        displayName: account.displayName,
-        handle: account.handle,
-        avatarUrl: '',
-        realName: account.displayName,
-        joinedAtMs: account.createdAtMs,
-      },
+      account: accountObj,
     },
   };
 }
@@ -384,7 +386,7 @@ export async function registerUmail(payload: {
       return { ok: false, message: data.message || 'Qeydiyyat alınmadı.' };
     }
     const expiresAtMs = data.expiresAtMs || Date.now() + LOCAL_SESSION_TTL_MS;
-    setRecoverySessionToken(data.sessionToken, expiresAtMs);
+    setRecoverySessionToken(data.sessionToken, expiresAtMs, data.account);
     return {
       ok: true,
       session: { token: data.sessionToken, expiresAtMs, account: data.account },
@@ -421,7 +423,7 @@ export async function loginUmail(payload: {
       return { ok: false, message: data.message || 'Giriş alınmadı.' };
     }
     const expiresAtMs = data.expiresAtMs || Date.now() + LOCAL_SESSION_TTL_MS;
-    setRecoverySessionToken(data.sessionToken, expiresAtMs);
+    setRecoverySessionToken(data.sessionToken, expiresAtMs, data.account);
     return {
       ok: true,
       session: { token: data.sessionToken, expiresAtMs, account: data.account },
@@ -490,7 +492,7 @@ export async function claimUmailAddress(
   const local = formatUmailPreview(umail);
   const runLocal = (): { ok: true; umail: string } | { ok: false; message: string } => {
     if (local.length < 2) return { ok: false, message: 'Umail adı ən azı 2 simvol olmalıdır.' };
-    if (local === 'sistem' || local === 'admin' || local === 'support') {
+    if (local === 'sistem' || local === 'admin' || local === 'support' || local === 'suleymanovuveys') {
       return { ok: false, message: 'Bu ad sistem üçün ayrılıb.' };
     }
     const store = readLocalStore();

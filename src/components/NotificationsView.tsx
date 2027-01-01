@@ -45,7 +45,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
             className="min-h-[36px] px-3 rounded-full bg-[#151c2b] border border-white/10 text-xs font-medium text-[#cbd5e1] flex items-center gap-1.5 cursor-pointer"
           >
             <CheckCheck className="w-4 h-4 text-[#3b82f6]" />
-            <span>Oxundu</span>
+            <span>{s.markAllRead}</span>
           </button>
         )}
       </div>
@@ -63,7 +63,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
         </div>
       ) : notifications.length === 0 ? (
         <div className="py-14 text-center rounded-2xl bg-[#131823] border border-white/[0.08]">
-          <p className="text-sm text-[#8b95a7]">Hələ bildiriş yoxdur.</p>
+          <p className="text-sm text-[#8b95a7]">{s.noNotifs}</p>
         </div>
       ) : (
         <div className="divide-y divide-white/[0.06] rounded-2xl bg-[#131823] border border-white/[0.08] overflow-hidden">

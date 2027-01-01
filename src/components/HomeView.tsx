@@ -3,15 +3,16 @@ import { MoreVertical, Play, Search, Zap } from 'lucide-react';
 import type { VideoItem } from '../types';
 import { type AppLang, t } from '../lib/i18n';
 import { formatCompactCount, formatDuration, formatRelativeTime, toMillis } from '../lib/mediaUtils';
-import { getCountryFlag } from '../lib/countryFlags';
 import { Avatar } from './Avatar';
 import { SceneArtwork } from './SceneArtwork';
+import { VerificationTick } from './VerificationTick';
 
 interface HomeViewProps {
   videos: VideoItem[];
   lang: AppLang;
   subscribedIds: Set<string>;
   countryByUid?: Record<string, string>;
+  followerCountByUid?: Record<string, number>;
   onOpenSearch: () => void;
   onOpenExplore?: (tab?: 'trend' | 'challenges' | 'polls' | 'communities') => void;
   onPlayVideo: (video: VideoItem) => void;
@@ -29,7 +30,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   videos,
   lang,
   subscribedIds,
-  countryByUid,
+  followerCountByUid,
   onOpenSearch,
   onOpenExplore,
   onPlayVideo,
@@ -95,15 +96,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button
             type="button"
             onClick={() => onOpenProfile(video.authorId)}
-            className="text-left text-xs text-[#8b95a7] hover:text-white mt-0.5 tabular-nums truncate block max-w-full cursor-pointer transition-colors"
+            className="text-left text-xs text-[#8b95a7] hover:text-white mt-0.5 tabular-nums flex items-center gap-1 max-w-full cursor-pointer transition-colors"
           >
-            {video.authorName}
-            {(() => {
-              const flag = getCountryFlag(countryByUid?.[video.authorId]);
-              return flag ? ` ${flag}` : '';
-            })()}{' '}
-            · {formatCompactCount(video.viewsCount)} {s.views} ·{' '}
-            {formatRelativeTime(video.createdAt)}
+            <span className="truncate">{video.authorName}</span>
+            <VerificationTick count={followerCountByUid?.[video.authorId]} size="xs" />
+            <span className="truncate">
+              · {formatCompactCount(video.viewsCount)} {s.views} ·{' '}
+              {formatRelativeTime(video.createdAt)}
+            </span>
           </button>
         </div>
         <button
@@ -158,7 +158,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             onClick={() => onOpenExplore('trend')}
             className="min-h-[34px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 bg-[#151c2b] border border-white/20 text-white hover:bg-white hover:text-[#0a0e17] transition-colors cursor-pointer"
           >
-            Kəşf · Challenge
+            {s.exploreChallenge}
           </button>
         )}
       </div>
@@ -166,10 +166,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* Empty state for Subscriptions filter */}
       {filter === 'subs' && longVideos.length === 0 ? (
         <div className="rounded-2xl bg-[#131823] border border-white/[0.07] py-12 px-6 text-center space-y-3">
-          <p className="text-sm font-semibold text-white">Hələ takip etdiyiniz kanal yoxdur</p>
-          <p className="text-xs text-[#8b95a7]">
-            Kanalları takip etdikdə yeni videolar burada görünəcək.
-          </p>
+          <p className="text-sm font-semibold text-white">{s.noSubsTitle}</p>
+          <p className="text-xs text-[#8b95a7]">{s.noSubsSub}</p>
           <button
             onClick={() => setFilter('all')}
             className="min-h-[36px] px-4 rounded-full qz-blue-btn text-white text-xs font-semibold cursor-pointer"
@@ -180,10 +178,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
       ) : longVideos.length === 0 && shortPreviews.length === 0 ? (
         <div className="rounded-2xl bg-[#131823] border border-white/[0.07] py-14 px-6 text-center space-y-2.5">
           <Play className="w-8 h-8 text-[#38bdf8] mx-auto opacity-80" />
-          <p className="text-sm font-semibold text-white">Hələ video paylaşılmayıb</p>
-          <p className="text-xs text-[#8b95a7] max-w-sm mx-auto">
-            Yüklənən real videolar və Shorts-lar burada görünəcək.
-          </p>
+          <p className="text-sm font-semibold text-white">{s.noVideosTitle}</p>
+          <p className="text-xs text-[#8b95a7] max-w-sm mx-auto">{s.noVideosSub}</p>
         </div>
       ) : (
         <>

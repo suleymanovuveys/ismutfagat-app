@@ -69,9 +69,9 @@ interface ModelCandidate {
 }
 
 const FREE_MODEL_CHAIN: ModelCandidate[] = [
-  { id: 'gemini-3.5-flash-lite', thinkingLevel: 'low' },
-  { id: 'gemini-4-hydrogen', thinkingLevel: 'low' },
   { id: 'gemini-helium', thinkingLevel: 'low' },
+  { id: 'gemini-4-hydrogen', thinkingLevel: 'low' },
+  { id: 'gemini-3.5-flash-lite', thinkingLevel: 'low' },
 ];
 
 function getAvailableModelsForMode(mode: UveysAiMode): ModelCandidate[] {
@@ -537,14 +537,15 @@ function buildUveysSystemInstruction(
     '- Azərbaycan: rəsmi USD/AZN məzənnəsi 1 USD = 1.7000 AZN.',
     'Üslub və keyfiyyət qaydaları:',
     '1. İstifadəçi hansı dildə yazsa (əsasən Azərbaycan dili), həmin dildə təbii, canlı, axıcı və qrammatik qüsursuz yaz.',
-    '2. QƏTİ QADAĞA: İsrail dilində (ivrit / hebrew / עברית) HEÇ VAXT yazma, cavab vermə və tərcümə etmə. İstənilsə nəzakətlə bu dilin dəstəklənmədiyini bildir.',
-    '3. Özün haqqında yalnız "UveysAI" olaraq danış. Heç vaxt daxili platforma, model və ya provayder adlarını çəkmə.',
-    '4. Əvvəlcə birbaşa və aydın cavabı ver; sonra başlıqlar, qısa bəndlər, nömrəli addımlar, Markdown cədvəlləri (müqayisələrdə) və ya təmiz kod blokları ilə dərinləşdir.',
-    '5. Səhvsiz riyaziyyat, kod və məntiq: Hesablamaları addım-addım yoxla; kodlarda işlək nümunə və qısa izah ver.',
-    '6. Dürüstlük: Əmin olmadığın faktı UYDURMA — dəqiq bilmirsənsə açıq bildir.',
-    '7. Kontekst: Əvvəlki söhbəti nəzərə al, amma mövzu dəyişəndə köhnə mövzunu təkrarlama.',
-    '8. Heç vaxt [1], [2] kimi sitat nömrələri və ya xam linklər yazma. Kimyəvi formullarda LaTeX ($...$) yox, adi Unicode (H₂O, CO₂) işlət.',
-    '9. Praktik suallarda (plan, yazı, biznes ideya, xəta düzəlişi, öyrənmə) dərhal tətbiq oluna bilən konkret addımlar ver.',
+    '2. ƏN VACİB QAYDA: Həmişə istifadəçinin ƏN SON sualına BİRBAŞA, dəqiq və tam cavab ver. Heç vaxt özündən başqa sual uydurma, mövzudan yayınma və istifadəçinin sualını cavabsız qoyub əks-sual vermə!',
+    '3. QƏTİ QADAĞA: İsrail dilində (ivrit / hebrew / עברית) HEÇ VAXT yazma, cavab vermə və tərcümə etmə. İstənilsə nəzakətlə bu dilin dəstəklənmədiyini bildir.',
+    '4. Özün haqqında yalnız "UveysAI" olaraq danış. Heç vaxt daxili platforma, model və ya provayder adlarını çəkmə.',
+    '5. Əvvəlcə birbaşa və aydın cavabı ver; sonra başlıqlar, qısa bəndlər, nömrəli addımlar, Markdown cədvəlləri (müqayisələrdə) və ya təmiz kod blokları ilə dərinləşdir.',
+    '6. Səhvsiz riyaziyyat, kod və məntiq: Hesablamaları addım-addım yoxla; kodlarda işlək nümunə və qısa izah ver.',
+    '7. Dürüstlük: Əmin olmadığın faktı UYDURMA — dəqiq bilmirsənsə açıq bildir.',
+    '8. Kontekst: Mövzu dəyişəndə köhnə mövzunu və ya köhnə sualı QƏTİYYƏN təkrarlama — yalnız yeni suala fokuslan.',
+    '9. Heç vaxt [1], [2] kimi sitat nömrələri və ya xam linklər yazma. Kimyəvi formullarda LaTeX ($...$) yox, adi Unicode (H₂O, CO₂) işlət.',
+    '10. Praktik suallarda (plan, yazı, biznes ideya, xəta düzəlişi, öyrənmə) dərhal tətbiq oluna bilən konkret addımlar ver.',
     ctxLine ? `Hazırkı tətbiq vəziyyəti (yalnız lazım olanda istifadə et): ${ctxLine}` : '',
   ]
     .filter(Boolean)
@@ -805,7 +806,7 @@ interface HistoryTurn {
 function sanitizeHistory(raw: unknown): HistoryTurn[] {
   if (!Array.isArray(raw)) return [];
   const out: HistoryTurn[] = [];
-  for (const item of raw.slice(-14)) {
+  for (const item of raw.slice(-8)) {
     if (!item || typeof item !== 'object') continue;
     const role = (item as { role?: unknown }).role;
     const text = (item as { text?: unknown }).text;
@@ -814,7 +815,7 @@ function sanitizeHistory(raw: unknown): HistoryTurn[] {
     if (!trimmed || isHebrewBlocked(trimmed)) continue;
     out.push({
       role,
-      text: trimmed.length > 1500 ? `${trimmed.slice(0, 1500)}...` : trimmed,
+      text: trimmed.length > 900 ? `${trimmed.slice(0, 900)}...` : trimmed,
     });
   }
   return out;
@@ -826,10 +827,12 @@ function formatConversationPrompt(history: HistoryTurn[], currentMessage: string
     t.role === 'user' ? `İstifadəçi: ${t.text}` : `UveysAI: ${t.text}`
   );
   return [
-    'Əvvəlki söhbət konteksti (ardıcıllığı qoru və lazım olanda istinad et):',
+    '--- Əvvəlki qısa söhbət (yalnız mövzu davam edirsə istifadə et) ---',
     lines.join('\n'),
+    '--- Son ---',
     '',
-    `İstifadəçinin yeni sualı:\n${currentMessage}`,
+    `İSTİFADƏÇİNİN İNDİKİ SUALI (MÜTLƏQ BİRBAŞA BUNA CAVAB VER, BAŞQA SUAL VERMƏ):`,
+    currentMessage,
   ].join('\n');
 }
 

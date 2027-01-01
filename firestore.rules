@@ -25,7 +25,7 @@ service cloud.firestore {
 
     // Server-enforced least-privilege Admin RBAC (requires email_verified == true)
     function isPrimaryAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'sulleymanovuveys@gmail.com';
+      return isVerifiedUser() && request.auth.token.email == 'suleymanovuveys@umail.com';
     }
 
     function hasAdminRole(allowedRoles) {

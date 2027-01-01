@@ -27,21 +27,105 @@ export interface RecoverySessionInfo {
   };
 }
 
-// Held strictly in JS memory (never written to localStorage/sessionStorage)
+const ACTIVE_SESSION_STORAGE_KEY = 'ismutfagat_active_session_v1';
+
+interface PersistedActiveSession {
+  token: string;
+  expiresAtMs: number;
+  account?: RecoverySessionInfo['account'];
+}
+
 let inMemoryRecoveryToken: string | null = null;
 let inMemoryRecoveryExpiresAtMs = 0;
+let inMemoryRecoveryAccount: RecoverySessionInfo['account'] | null = null;
 
-export function setRecoverySessionToken(token: string | null, expiresAtMs = 0): void {
+function hydratePersistedSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = localStorage.getItem(ACTIVE_SESSION_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as PersistedActiveSession;
+    if (
+      parsed &&
+      typeof parsed.token === 'string' &&
+      parsed.token.length > 0 &&
+      typeof parsed.expiresAtMs === 'number' &&
+      parsed.expiresAtMs > Date.now()
+    ) {
+      inMemoryRecoveryToken = parsed.token;
+      inMemoryRecoveryExpiresAtMs = parsed.expiresAtMs;
+      inMemoryRecoveryAccount = parsed.account || null;
+    } else {
+      localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+hydratePersistedSession();
+
+export function setRecoverySessionToken(
+  token: string | null,
+  expiresAtMs = 0,
+  account?: RecoverySessionInfo['account'] | null
+): void {
   inMemoryRecoveryToken = token;
   inMemoryRecoveryExpiresAtMs = expiresAtMs;
+  if (account !== undefined) {
+    inMemoryRecoveryAccount = account || null;
+  }
+  if (typeof window === 'undefined') return;
+  try {
+    if (token && expiresAtMs > Date.now()) {
+      const payload: PersistedActiveSession = {
+        token,
+        expiresAtMs,
+        account: inMemoryRecoveryAccount || undefined,
+      };
+      localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, JSON.stringify(payload));
+    } else {
+      localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getPersistedRecoverySession(): RecoverySessionInfo | null {
+  if (!inMemoryRecoveryToken || Date.now() >= inMemoryRecoveryExpiresAtMs) {
+    hydratePersistedSession();
+  }
+  if (
+    inMemoryRecoveryToken &&
+    Date.now() < inMemoryRecoveryExpiresAtMs &&
+    inMemoryRecoveryAccount
+  ) {
+    return {
+      token: inMemoryRecoveryToken,
+      expiresAtMs: inMemoryRecoveryExpiresAtMs,
+      account: inMemoryRecoveryAccount,
+    };
+  }
+  return null;
 }
 
 export function clearRecoverySessionToken(): void {
   inMemoryRecoveryToken = null;
   inMemoryRecoveryExpiresAtMs = 0;
+  inMemoryRecoveryAccount = null;
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function hasActiveRecoverySession(): boolean {
+  if (!inMemoryRecoveryToken || Date.now() >= inMemoryRecoveryExpiresAtMs) {
+    hydratePersistedSession();
+  }
   return Boolean(inMemoryRecoveryToken && Date.now() < inMemoryRecoveryExpiresAtMs);
 }
 
@@ -325,21 +409,22 @@ function loginWithLocalRecoveryCode(payload: {
   const acc = matches[0];
   const expiresAtMs = Date.now() + LOCAL_RECOVERY_TTL_MS;
   const token = makeLocalRecoveryToken(acc.uid, acc.email);
-  setRecoverySessionToken(token, expiresAtMs);
+  const accountObj = {
+    uid: acc.uid,
+    email: acc.email,
+    displayName: acc.displayName,
+    handle: acc.handle,
+    avatarUrl: acc.avatarUrl,
+    realName: acc.realName,
+    joinedAtMs: acc.joinedAtMs,
+  };
+  setRecoverySessionToken(token, expiresAtMs, accountObj);
   return {
     ok: true,
     session: {
       token,
       expiresAtMs,
-      account: {
-        uid: acc.uid,
-        email: acc.email,
-        displayName: acc.displayName,
-        handle: acc.handle,
-        avatarUrl: acc.avatarUrl,
-        realName: acc.realName,
-        joinedAtMs: acc.joinedAtMs,
-      },
+      account: accountObj,
     },
   };
 }
@@ -525,7 +610,7 @@ export async function loginWithRecoveryCode(payload: {
       };
     }
     const expiresAtMs = data.expiresAtMs || Date.now() + 2 * 60 * 60_000;
-    setRecoverySessionToken(data.sessionToken, expiresAtMs);
+    setRecoverySessionToken(data.sessionToken, expiresAtMs, data.account);
     return {
       ok: true,
       session: {

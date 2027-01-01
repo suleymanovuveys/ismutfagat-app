@@ -11,7 +11,7 @@ const FREE_VIDEO_LIMIT = 10;
 const MAX_VIDEO_DURATION_SEC = 60;
 const MIN_VIDEO_DURATION_SEC = 5;
 const PREMIUM_PRICE_AZN = 5;
-const PRIMARY_ADMIN_EMAIL = 'sulleymanovuveys@gmail.com';
+const PRIMARY_ADMIN_EMAIL = 'suleymanovuveys@umail.com';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const VIDEOS_DIR = path.join(DATA_DIR, 'uveys-videos');

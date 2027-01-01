@@ -41,7 +41,7 @@ import {
   validateUploadedFile,
 } from '../lib/mediaUtils';
 import { recordSecurityEvent } from '../lib/securityService';
-import { getCountryFlag } from '../lib/countryFlags';
+import { VerificationTick } from './VerificationTick';
 import type {
   ChatMessage,
   ConversationItem,
@@ -65,6 +65,7 @@ interface MessagesViewProps {
   seenStoryIds: Set<string>;
   videos: VideoItem[];
   countryByUid?: Record<string, string>;
+  followerCountByUid?: Record<string, number>;
   onSignIn: () => void;
   onSelectConversation: (id: string | null) => void;
   onStartConversation: (target: PublicProfile) => Promise<void>;
@@ -309,7 +310,7 @@ MessageRow.displayName = 'MessageRow';
 interface ConversationRowProps {
   id: string;
   partnerName: string;
-  partnerFlag?: string;
+  partnerFollowerCount?: number;
   partnerAvatar: string;
   preview: string;
   timeText: string;
@@ -318,7 +319,7 @@ interface ConversationRowProps {
 }
 
 const ConversationRow = memo<ConversationRowProps>(
-  ({ id, partnerName, partnerFlag, partnerAvatar, preview, timeText, isUnread, onSelect }) => (
+  ({ id, partnerName, partnerFollowerCount, partnerAvatar, preview, timeText, isUnread, onSelect }) => (
     <button
       type="button"
       onClick={() => onSelect(id)}
@@ -329,7 +330,7 @@ const ConversationRow = memo<ConversationRowProps>(
         <div className="flex items-center justify-between gap-2">
           <span className="text-sm font-bold text-white truncate flex items-center gap-1 min-w-0">
             <span className="truncate">{partnerName}</span>
-            {partnerFlag && <span className="shrink-0 leading-none">{partnerFlag}</span>}
+            <VerificationTick count={partnerFollowerCount} size="xs" />
           </span>
           <span className="text-[11px] text-[#6f7b91] shrink-0 tabular-nums">{timeText}</span>
         </div>
@@ -448,7 +449,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   stories,
   seenStoryIds,
   videos,
-  countryByUid,
+  followerCountByUid,
   onSignIn,
   onSelectConversation,
   onStartConversation,
@@ -914,11 +915,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-white truncate flex items-center gap-1 min-w-0">
                     <span className="truncate">{activePartner.name}</span>
-                    {getCountryFlag(countryByUid?.[activePartner.uid]) && (
-                      <span className="shrink-0 leading-none">
-                        {getCountryFlag(countryByUid?.[activePartner.uid])}
-                      </span>
-                    )}
+                    <VerificationTick count={followerCountByUid?.[activePartner.uid]} size="xs" />
                   </div>
                   {partnerProfile?.handle && (
                     <div className="text-[11px] text-[#8b95a7] truncate">
@@ -1289,7 +1286,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                   key={conv.id}
                   id={conv.id}
                   partnerName={partner.name}
-                  partnerFlag={getCountryFlag(countryByUid?.[partner.uid])}
+                  partnerFollowerCount={followerCountByUid?.[partner.uid]}
                   partnerAvatar={partner.avatar}
                   preview={conv.lastMessageText || conv.lastMessageType}
                   timeText={formatRelativeTime(conv.lastMessageAt)}
@@ -1302,7 +1299,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
             {filteredConversations.length === 0 && (
               <div className="py-12 text-center space-y-3">
                 <p className="text-xs text-[#6f7b91]">
-                  {inboxFilter === 'unread' ? 'Oxunmamış mesaj yoxdur.' : 'Hələ söhbət yoxdur.'}
+                  {inboxFilter === 'unread' ? s.noUnreadMessages : s.noConversations}
                 </p>
                 {inboxFilter === 'all' && (
                   <button
