@@ -373,7 +373,9 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
   const [bannerMuted, setBannerMuted] = useState(true);
 
   const profile = viewedProfile || currentUser;
-  const isOwner = Boolean(currentUser && (!viewedProfile || viewedProfile.uid === currentUser.uid));
+  const isOwner = Boolean(
+    currentUser && viewedProfile && viewedProfile.uid === currentUser.uid
+  );
   const activeSettings = useMemo<ProfileSettings>(
     () => profileSettings || DEFAULT_PROFILE_SETTINGS(profile?.uid || 'guest'),
     [profileSettings, profile?.uid]
@@ -1084,7 +1086,12 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
         ) : (
           <div className="flex items-center gap-2.5">
             <button
-              onClick={() => channel?.id && onToggleSubscribe(channel.id)}
+              onClick={() => {
+                const targetChannelId =
+                  channel?.id ||
+                  (profile ? `ch_${profile.uid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 16)}` : '');
+                if (targetChannelId) onToggleSubscribe(targetChannelId);
+              }}
               className={`flex-1 min-h-[42px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer ${
                 isSubscribed
                   ? 'bg-[#151c2b] border border-white/15 text-[#cbd5e1]'

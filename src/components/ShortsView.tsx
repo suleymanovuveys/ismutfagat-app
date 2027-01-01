@@ -814,7 +814,9 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                         <MessageCircle className="w-5 h-5" />
                       </div>
                       <span className="text-[11px] font-semibold tabular-nums drop-shadow">
-                        {formatCompactCount(short.commentsCount)}
+                        {formatCompactCount(
+                          Math.max(short.commentsCount || 0, (commentsByVideo[short.id] || []).length)
+                        )}
                       </span>
                     </button>
 
@@ -890,7 +892,10 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             <div className="pt-2.5 pb-3 px-4 border-b border-white/[0.08] flex flex-col items-center gap-2 relative">
               <div className="w-10 h-1 bg-white/20 rounded-full" />
               <span className="text-sm font-bold text-white tabular-nums">
-                {(commentsByVideo[commentVideo.id] || []).length || commentVideo.commentsCount}{' '}
+                {Math.max(
+                  commentVideo.commentsCount || 0,
+                  (commentsByVideo[commentVideo.id] || []).length
+                )}{' '}
                 {s.comments}
               </span>
               <button

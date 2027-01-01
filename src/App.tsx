@@ -139,6 +139,18 @@ import {
   runSystemDiagnostics,
   scanPlatformContent,
 } from './lib/uveysAiEngine';
+import {
+  loadAllLocalDeltas,
+  loadLocalComments,
+  loadLocalUserEdges,
+  mergeComments,
+  persistLocalComment,
+  persistLocalFollow,
+  persistLocalLike,
+  persistLocalSavedVideo,
+  persistLocalSubscribe,
+  removeLocalComment,
+} from './lib/localSocialStore';
 
 const SEEN_STORIES_KEY = 'qaim_zeki_seen_stories';
 const LANG_KEY = 'qaimzeki_lang';
@@ -263,9 +275,15 @@ function QaimZekiApp() {
   const [followingIds, setFollowingIds] = useState<Set<string>>(new Set());
   const [subscribedIds, setSubscribedIds] = useState<Set<string>>(new Set());
   const [likedVideoIds, setLikedVideoIds] = useState<Set<string>>(new Set());
-  const [localLikesOverlay, setLocalLikesOverlay] = useState<Record<string, number>>({});
-  const [localSubsOverlay, setLocalSubsOverlay] = useState<Record<string, number>>({});
-  const [localFollowsOverlay, setLocalFollowsOverlay] = useState<Record<string, number>>({});
+  const [localLikesOverlay, setLocalLikesOverlay] = useState<Record<string, number>>(
+    () => loadAllLocalDeltas().likeDeltas
+  );
+  const [localSubsOverlay, setLocalSubsOverlay] = useState<Record<string, number>>(
+    () => loadAllLocalDeltas().subDeltas
+  );
+  const [localFollowsOverlay, setLocalFollowsOverlay] = useState<Record<string, number>>(
+    () => loadAllLocalDeltas().followDeltas
+  );
 
   // Comments cached per videoId
   const [commentsByVideo, setCommentsByVideo] = useState<Record<string, VideoComment[]>>({});
@@ -589,9 +607,25 @@ function QaimZekiApp() {
             fetchMyChallengeVotes(user.uid).catch(() => new Set<string>()),
             fetchMyCommunityMemberships(user.uid).catch(() => ({} as Record<string, CommunityMemberRole>)),
           ]);
-        setFollowingIds(new Set(folSnap.docs.map((d) => String(d.data().targetId))));
-        setSubscribedIds(new Set(subSnap.docs.map((d) => String(d.data().channelId))));
-        setLikedVideoIds(new Set(likeSnap.docs.map((d) => String(d.data().videoId))));
+        const localEdges = loadLocalUserEdges(user.uid);
+        setFollowingIds(
+          new Set([...folSnap.docs.map((d) => String(d.data().targetId)), ...localEdges.followingIds])
+        );
+        setSubscribedIds(
+          new Set([
+            ...subSnap.docs.map((d) => String(d.data().channelId)),
+            ...localEdges.subscribedIds,
+          ])
+        );
+        setLikedVideoIds(
+          new Set([...likeSnap.docs.map((d) => String(d.data().videoId)), ...localEdges.likedIds])
+        );
+        setLocalLikesOverlay(localEdges.likeDeltas);
+        setLocalSubsOverlay(localEdges.subDeltas);
+        setLocalFollowsOverlay(localEdges.followDeltas);
+        setSavedVideoIds((prev) =>
+          Array.from(new Set([...prev, ...localEdges.savedVideoIds]))
+        );
         setBlockedUserIds(
           blockSnap ? new Set(blockSnap.docs.map((d) => String(d.data().blockedId))) : new Set()
         );
@@ -613,6 +647,20 @@ function QaimZekiApp() {
     });
     return unsub;
   }, [loadPublicData]);
+
+  // Hydrate persisted local likes/follows/subscriptions/saved items for Umail & recovery sessions
+  useEffect(() => {
+    const profileUid = currentProfile?.uid;
+    if (!profileUid || auth.currentUser) return;
+    const localEdges = loadLocalUserEdges(profileUid);
+    setLikedVideoIds(new Set(localEdges.likedIds));
+    setSubscribedIds(new Set(localEdges.subscribedIds));
+    setFollowingIds(new Set(localEdges.followingIds));
+    setSavedVideoIds(localEdges.savedVideoIds);
+    setLocalLikesOverlay(localEdges.likeDeltas);
+    setLocalSubsOverlay(localEdges.subDeltas);
+    setLocalFollowsOverlay(localEdges.followDeltas);
+  }, [currentProfile?.uid]);
 
   // Real-time conversations listener
   const uid = currentProfile?.uid;
@@ -682,41 +730,68 @@ function QaimZekiApp() {
     return unsub;
   }, [authReady, uid]);
 
-  // Real Firestore datasets only (excluding banned accounts)
+  // Real Firestore datasets merged with local engagement deltas (excluding banned accounts)
   const allProfiles = useMemo(() => {
     const byId = new Map<string, PublicProfile>();
     for (const p of dbProfiles) {
       if (bannedUidSet.has(p.uid)) continue;
-      byId.set(p.uid, p);
+      const delta = localFollowsOverlay[p.uid] || 0;
+      byId.set(
+        p.uid,
+        delta !== 0
+          ? { ...p, followersCount: Math.max(0, (p.followersCount || 0) + delta) }
+          : p
+      );
     }
     if (currentProfile && !bannedUidSet.has(currentProfile.uid)) {
-      byId.set(currentProfile.uid, currentProfile);
+      const delta = localFollowsOverlay[currentProfile.uid] || 0;
+      byId.set(
+        currentProfile.uid,
+        delta !== 0
+          ? {
+              ...currentProfile,
+              followersCount: Math.max(0, (currentProfile.followersCount || 0) + delta),
+            }
+          : currentProfile
+      );
     }
     return Array.from(byId.values());
-  }, [dbProfiles, currentProfile, bannedUidSet]);
+  }, [dbProfiles, currentProfile, bannedUidSet, localFollowsOverlay]);
 
   const allChannels = useMemo(() => {
     const byId = new Map<string, ChannelItem>();
     for (const c of dbChannels) {
       if (bannedUidSet.has(c.ownerId)) continue;
-      byId.set(c.id, c);
+      const delta = localSubsOverlay[c.id] || 0;
+      byId.set(
+        c.id,
+        delta !== 0
+          ? { ...c, subscribersCount: Math.max(0, (c.subscribersCount || 0) + delta) }
+          : c
+      );
     }
     return Array.from(byId.values()).sort(
       (a, b) => toMillis(b.createdAt) - toMillis(a.createdAt)
     );
-  }, [dbChannels, bannedUidSet]);
+  }, [dbChannels, bannedUidSet, localSubsOverlay]);
 
   const allVideos = useMemo(() => {
     const byId = new Map<string, VideoItem>();
     for (const v of dbVideos) {
       if (isLegacyClearedVideo(v)) continue;
       if (bannedUidSet.has(v.authorId) || blockedUserIds.has(v.authorId)) continue;
-      byId.set(v.id, v);
+      const likeDelta = localLikesOverlay[v.id] || 0;
+      byId.set(
+        v.id,
+        likeDelta !== 0
+          ? { ...v, likesCount: Math.max(0, (v.likesCount || 0) + likeDelta) }
+          : v
+      );
     }
     return Array.from(byId.values()).sort(
       (a, b) => toMillis(b.createdAt) - toMillis(a.createdAt)
     );
-  }, [dbVideos, bannedUidSet, blockedUserIds]);
+  }, [dbVideos, bannedUidSet, blockedUserIds, localLikesOverlay]);
 
   const allStories = useMemo(() => {
     const byId = new Map<string, StoryItem>();
@@ -1134,14 +1209,24 @@ function QaimZekiApp() {
   );
 
   const loadComments = useCallback(async (videoId: string) => {
+    const localList = loadLocalComments(videoId);
+    if (localList.length > 0) {
+      setCommentsByVideo((prev) => ({
+        ...prev,
+        [videoId]: mergeComments(prev[videoId] || [], localList),
+      }));
+    }
     try {
       const snap = await getDocs(
         query(collection(db, 'videoComments'), where('videoId', '==', videoId), limit(60))
       );
-      const list = snap.docs
+      const remoteList = snap.docs
         .map((d) => ({ ...(d.data() as VideoComment), id: d.id }))
         .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
-      setCommentsByVideo((prev) => ({ ...prev, [videoId]: list }));
+      setCommentsByVideo((prev) => ({
+        ...prev,
+        [videoId]: mergeComments(remoteList, localList),
+      }));
     } catch (error) {
       console.warn('videoComments load notice:', error);
     }
@@ -1168,20 +1253,30 @@ function QaimZekiApp() {
         return;
       }
       const already = likedVideoIds.has(video.id);
+      const nextLiked = !already;
+      const delta = nextLiked ? 1 : -1;
+
       setLikedVideoIds((prev) => {
         const next = new Set(prev);
-        if (already) next.delete(video.id);
-        else next.add(video.id);
+        if (nextLiked) next.add(video.id);
+        else next.delete(video.id);
         return next;
       });
 
-      if (video.isShowcase) {
-        setLocalLikesOverlay((prev) => ({
-          ...prev,
-          [video.id]: (prev[video.id] || 0) + (already ? -1 : 1),
-        }));
+      const isLocalVideo = loadLocalVideos().some((v) => v.id === video.id);
+      if (video.isShowcase || isLocalVideo || !auth.currentUser) {
+        setLocalLikesOverlay(persistLocalLike(currentProfile.uid, video.id, nextLiked));
         return;
       }
+
+      // Optimistic count update so the number never stays stuck at 0
+      setDbVideos((prev) =>
+        prev.map((v) =>
+          v.id === video.id
+            ? { ...v, likesCount: Math.max(0, (v.likesCount || 0) + delta) }
+            : v
+        )
+      );
 
       const likeId = `${currentProfile.uid}_${video.id}`;
       try {
@@ -1200,14 +1295,7 @@ function QaimZekiApp() {
           batch.update(videoRef, { likesCount: increment(1), updatedAt: serverTimestamp() });
         }
         await batch.commit();
-        setDbVideos((prev) =>
-          prev.map((v) =>
-            v.id === video.id
-              ? { ...v, likesCount: Math.max(0, v.likesCount + (already ? -1 : 1)) }
-              : v
-          )
-        );
-        if (!already) {
+        if (nextLiked) {
           sendNotification(
             video.authorId,
             'like',
@@ -1217,7 +1305,16 @@ function QaimZekiApp() {
           );
         }
       } catch (error) {
-        handleFirestoreError(error, OperationType.WRITE, `videoLikes/${likeId}`);
+        // Revert raw dbVideos bump and persist in local delta overlay so like + count stay working
+        setDbVideos((prev) =>
+          prev.map((v) =>
+            v.id === video.id
+              ? { ...v, likesCount: Math.max(0, (v.likesCount || 0) - delta) }
+              : v
+          )
+        );
+        setLocalLikesOverlay(persistLocalLike(currentProfile.uid, video.id, nextLiked));
+        console.warn('videoLike local fallback:', error);
       }
     },
     [currentProfile, likedVideoIds, openAuth, sendNotification]
@@ -1230,9 +1327,15 @@ function QaimZekiApp() {
         return;
       }
       const already = savedVideoIds.includes(video.id);
+      const nextSaved = !already;
       setSavedVideoIds((prev) =>
         already ? prev.filter((id) => id !== video.id) : [...prev, video.id]
       );
+      if (!auth.currentUser) {
+        persistLocalSavedVideo(currentProfile.uid, video.id, nextSaved);
+        showToast(already ? 'Yaddaşdan çıxarıldı' : 'Saxlanıldı');
+        return;
+      }
       try {
         await updateDoc(doc(db, 'usersPrivate', currentProfile.uid), {
           savedVideoIds: already ? arrayRemove(video.id) : arrayUnion(video.id),
@@ -1240,7 +1343,9 @@ function QaimZekiApp() {
         });
         showToast(already ? 'Yaddaşdan çıxarıldı' : 'Saxlanıldı');
       } catch (error) {
-        handleFirestoreError(error, OperationType.UPDATE, `usersPrivate/${currentProfile.uid}`);
+        persistLocalSavedVideo(currentProfile.uid, video.id, nextSaved);
+        showToast(already ? 'Yaddaşdan çıxarıldı' : 'Saxlanıldı');
+        console.warn('saveVideo local fallback:', error);
       }
     },
     [currentProfile, savedVideoIds, openAuth, showToast]
@@ -1252,42 +1357,55 @@ function QaimZekiApp() {
         openAuth();
         return;
       }
-      const mod = moderateContent([text]);
+      const cleanText = text.trim().slice(0, 500);
+      if (!cleanText) return;
+      const mod = moderateContent([cleanText]);
       if (!mod.allowed) {
         await handleEnforceSelfBanAndDelete(mod.reason, mod.matchedTerms);
         return;
       }
       const cid = makeDocId('cmt');
+      const newComment: VideoComment = {
+        id: cid,
+        videoId: video.id,
+        authorId: currentProfile.uid,
+        authorName: currentProfile.displayName,
+        authorAvatarUrl: currentProfile.avatarUrl,
+        text: cleanText,
+        createdAt: Date.now(),
+      };
+
+      // Update UI immediately so comments appear and count increments right away
+      setCommentsByVideo((prev) => ({
+        ...prev,
+        [video.id]: [newComment, ...(prev[video.id] || [])],
+      }));
+      setDbVideos((prev) =>
+        prev.map((v) =>
+          v.id === video.id ? { ...v, commentsCount: (v.commentsCount || 0) + 1 } : v
+        )
+      );
+
+      const isLocalVideo = loadLocalVideos().some((v) => v.id === video.id);
+      if (video.isShowcase || isLocalVideo || !auth.currentUser) {
+        persistLocalComment(newComment);
+        showToast('Yorumunuz əlavə edildi');
+        return;
+      }
+
       try {
         await setDoc(doc(db, 'videoComments', cid), {
           videoId: video.id,
           authorId: currentProfile.uid,
           authorName: currentProfile.displayName,
           authorAvatarUrl: currentProfile.avatarUrl,
-          text: text.slice(0, 500),
+          text: cleanText,
           createdAt: serverTimestamp(),
         });
-        if (!video.isShowcase) {
-          updateDoc(doc(db, 'videos', video.id), {
-            commentsCount: increment(1),
-            updatedAt: serverTimestamp(),
-          }).catch(() => {});
-        }
-        setCommentsByVideo((prev) => ({
-          ...prev,
-          [video.id]: [
-            {
-              id: cid,
-              videoId: video.id,
-              authorId: currentProfile.uid,
-              authorName: currentProfile.displayName,
-              authorAvatarUrl: currentProfile.avatarUrl,
-              text: text.slice(0, 500),
-              createdAt: Date.now(),
-            },
-            ...(prev[video.id] || []),
-          ],
-        }));
+        updateDoc(doc(db, 'videos', video.id), {
+          commentsCount: increment(1),
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
         sendNotification(
           video.authorId,
           'comment',
@@ -1296,21 +1414,30 @@ function QaimZekiApp() {
           video.id
         );
       } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, `videoComments/${cid}`);
+        persistLocalComment(newComment);
+        showToast('Yorumunuz əlavə edildi');
+        console.warn('videoComment local fallback:', error);
       }
     },
-    [currentProfile, openAuth, sendNotification, handleEnforceSelfBanAndDelete]
+    [currentProfile, openAuth, sendNotification, showToast, handleEnforceSelfBanAndDelete]
   );
 
   const handleDeleteComment = useCallback(async (comment: VideoComment, video: VideoItem) => {
+    removeLocalComment(video.id, comment.id);
+    setCommentsByVideo((prev) => ({
+      ...prev,
+      [video.id]: (prev[video.id] || []).filter((c) => c.id !== comment.id),
+    }));
+    setDbVideos((prev) =>
+      prev.map((v) =>
+        v.id === video.id ? { ...v, commentsCount: Math.max(0, (v.commentsCount || 0) - 1) } : v
+      )
+    );
+    if (!auth.currentUser) return;
     try {
       await deleteDoc(doc(db, 'videoComments', comment.id));
-      setCommentsByVideo((prev) => ({
-        ...prev,
-        [video.id]: (prev[video.id] || []).filter((c) => c.id !== comment.id),
-      }));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `videoComments/${comment.id}`);
+      console.warn('deleteComment notice:', error);
     }
   }, []);
 
@@ -1320,23 +1447,38 @@ function QaimZekiApp() {
         openAuth();
         return;
       }
-      if (targetUid === currentProfile.uid) return;
+      if (!targetUid || targetUid === currentProfile.uid) return;
       const already = followingIds.has(targetUid);
+      const nextFollowing = !already;
+      const delta = nextFollowing ? 1 : -1;
+
       setFollowingIds((prev) => {
         const next = new Set(prev);
-        if (already) next.delete(targetUid);
-        else next.add(targetUid);
+        if (nextFollowing) next.add(targetUid);
+        else next.delete(targetUid);
         return next;
       });
 
-      if (targetUid.startsWith('creator_')) {
-        setLocalFollowsOverlay((prev) => ({
-          ...prev,
-          [targetUid]: (prev[targetUid] || 0) + (already ? -1 : 1),
-        }));
-        showToast(already ? 'İzləmə dayandırıldı' : 'İzlənir');
+      const hasTargetProfileDoc = dbProfiles.some((p) => p.uid === targetUid);
+      if (targetUid.startsWith('creator_') || !auth.currentUser || !hasTargetProfileDoc) {
+        setLocalFollowsOverlay(persistLocalFollow(currentProfile.uid, targetUid, nextFollowing));
+        setCurrentProfile((prev) =>
+          prev ? { ...prev, followingCount: Math.max(0, prev.followingCount + delta) } : prev
+        );
+        showToast(already ? 'Takip dayandırıldı' : 'Takip edilir');
         return;
       }
+
+      setCurrentProfile((prev) =>
+        prev ? { ...prev, followingCount: Math.max(0, prev.followingCount + delta) } : prev
+      );
+      setDbProfiles((prev) =>
+        prev.map((p) =>
+          p.uid === targetUid
+            ? { ...p, followersCount: Math.max(0, p.followersCount + delta) }
+            : p
+        )
+      );
 
       const followId = `${currentProfile.uid}_${targetUid}`;
       try {
@@ -1358,19 +1500,8 @@ function QaimZekiApp() {
           batch.update(selfRef, { followingCount: increment(1), updatedAt: serverTimestamp() });
         }
         await batch.commit();
-        setCurrentProfile((prev) =>
-          prev
-            ? { ...prev, followingCount: Math.max(0, prev.followingCount + (already ? -1 : 1)) }
-            : prev
-        );
-        setDbProfiles((prev) =>
-          prev.map((p) =>
-            p.uid === targetUid
-              ? { ...p, followersCount: Math.max(0, p.followersCount + (already ? -1 : 1)) }
-              : p
-          )
-        );
-        if (!already) {
+        showToast(already ? 'Takip dayandırıldı' : 'Takip edilir');
+        if (nextFollowing) {
           sendNotification(
             targetUid,
             'follow',
@@ -1380,10 +1511,19 @@ function QaimZekiApp() {
           );
         }
       } catch (error) {
-        handleFirestoreError(error, OperationType.WRITE, `follows/${followId}`);
+        setDbProfiles((prev) =>
+          prev.map((p) =>
+            p.uid === targetUid
+              ? { ...p, followersCount: Math.max(0, p.followersCount - delta) }
+              : p
+          )
+        );
+        setLocalFollowsOverlay(persistLocalFollow(currentProfile.uid, targetUid, nextFollowing));
+        showToast(already ? 'Takip dayandırıldı' : 'Takip edilir');
+        console.warn('follow local fallback:', error);
       }
     },
-    [currentProfile, followingIds, openAuth, sendNotification, showToast]
+    [currentProfile, dbProfiles, followingIds, openAuth, sendNotification, showToast]
   );
 
   const handleToggleSubscribe = useCallback(
@@ -1392,24 +1532,39 @@ function QaimZekiApp() {
         openAuth();
         return;
       }
+      if (!channelId) return;
       const target = allChannels.find((c) => c.id === channelId);
-      if (!target) return;
       const already = subscribedIds.has(channelId);
+      const nextSubscribed = !already;
+      const delta = nextSubscribed ? 1 : -1;
+
       setSubscribedIds((prev) => {
         const next = new Set(prev);
-        if (already) next.delete(channelId);
-        else next.add(channelId);
+        if (nextSubscribed) next.add(channelId);
+        else next.delete(channelId);
         return next;
       });
 
-      if (target.isShowcase) {
-        setLocalSubsOverlay((prev) => ({
-          ...prev,
-          [channelId]: (prev[channelId] || 0) + (already ? -1 : 1),
-        }));
-        showToast(already ? 'Takip dayandırıldı' : `${target.name} kanalını takip etdiniz`);
+      const isRealDbChannel = dbChannels.some((c) => c.id === channelId);
+      if (target?.isShowcase || !auth.currentUser || !isRealDbChannel) {
+        setLocalSubsOverlay(persistLocalSubscribe(currentProfile.uid, channelId, nextSubscribed));
+        showToast(
+          already
+            ? 'Takip dayandırıldı'
+            : target
+              ? `${target.name} kanalını takip etdiniz`
+              : 'Kanal takip edildi'
+        );
         return;
       }
+
+      setDbChannels((prev) =>
+        prev.map((c) =>
+          c.id === channelId
+            ? { ...c, subscribersCount: Math.max(0, c.subscribersCount + delta) }
+            : c
+        )
+      );
 
       const subId = `${currentProfile.uid}_${channelId}`;
       try {
@@ -1428,14 +1583,14 @@ function QaimZekiApp() {
           batch.update(chRef, { subscribersCount: increment(1), updatedAt: serverTimestamp() });
         }
         await batch.commit();
-        setDbChannels((prev) =>
-          prev.map((c) =>
-            c.id === channelId
-              ? { ...c, subscribersCount: Math.max(0, c.subscribersCount + (already ? -1 : 1)) }
-              : c
-          )
+        showToast(
+          already
+            ? 'Takip dayandırıldı'
+            : target
+              ? `${target.name} kanalını takip etdiniz`
+              : 'Kanal takip edildi'
         );
-        if (!already) {
+        if (nextSubscribed && target?.ownerId) {
           sendNotification(
             target.ownerId,
             'subscribe',
@@ -1445,10 +1600,25 @@ function QaimZekiApp() {
           );
         }
       } catch (error) {
-        handleFirestoreError(error, OperationType.WRITE, `channelSubscriptions/${subId}`);
+        setDbChannels((prev) =>
+          prev.map((c) =>
+            c.id === channelId
+              ? { ...c, subscribersCount: Math.max(0, c.subscribersCount - delta) }
+              : c
+          )
+        );
+        setLocalSubsOverlay(persistLocalSubscribe(currentProfile.uid, channelId, nextSubscribed));
+        showToast(
+          already
+            ? 'Takip dayandırıldı'
+            : target
+              ? `${target.name} kanalını takip etdiniz`
+              : 'Kanal takip edildi'
+        );
+        console.warn('subscribe local fallback:', error);
       }
     },
-    [currentProfile, allChannels, subscribedIds, openAuth, sendNotification, showToast]
+    [currentProfile, allChannels, dbChannels, subscribedIds, openAuth, sendNotification, showToast]
   );
 
   const handlePublishVideo = useCallback(
@@ -2455,47 +2625,261 @@ function QaimZekiApp() {
     return () => window.clearInterval(timer);
   }, [proState.isPro, hasPendingScheduled, scheduledMessages, handleSendScheduledNow]);
 
-  const handleOpenProfile = useCallback((targetUid: string) => {
-    setPlayingVideoId(null);
-    setViewedProfileUid(targetUid);
-    setSelectedChannelId(null);
-    setActiveView('profile');
-  }, []);
+  const handleOpenProfile = useCallback(
+    (targetUid: string) => {
+      if (!targetUid) return;
+      setPlayingVideoId(null);
+      setOfflinePlayingVideo(null);
+      setViewedProfileUid(targetUid);
+      setSelectedChannelId(null);
+      setActiveView('profile');
 
-  const handleOpenChannel = useCallback((channelId: string) => {
-    setPlayingVideoId(null);
-    setSelectedChannelId(channelId);
-    setViewedProfileUid(null);
-    setActiveView('channels');
-  }, []);
+      // Ensure missing profile/channel documents are fetched directly from Firestore
+      if (!dbProfiles.some((p) => p.uid === targetUid)) {
+        getDoc(doc(db, 'publicProfiles', targetUid))
+          .then((snap) => {
+            if (snap.exists()) {
+              const fetched = { ...(snap.data() as PublicProfile), uid: snap.id };
+              setDbProfiles((prev) =>
+                prev.some((p) => p.uid === fetched.uid) ? prev : [fetched, ...prev]
+              );
+            }
+          })
+          .catch(() => {});
+      }
+      if (!dbChannels.some((c) => c.ownerId === targetUid)) {
+        getDocs(
+          query(collection(db, 'channels'), where('ownerId', '==', targetUid), limit(1))
+        )
+          .then((snap) => {
+            const first = snap.docs[0];
+            if (first) {
+              const fetched = { ...(first.data() as ChannelItem), id: first.id };
+              setDbChannels((prev) =>
+                prev.some((c) => c.id === fetched.id) ? prev : [fetched, ...prev]
+              );
+            }
+          })
+          .catch(() => {});
+      }
+    },
+    [dbProfiles, dbChannels]
+  );
+
+  const handleOpenChannel = useCallback(
+    (channelId: string) => {
+      if (!channelId) return;
+      setPlayingVideoId(null);
+      setOfflinePlayingVideo(null);
+      setSelectedChannelId(channelId);
+      setViewedProfileUid(null);
+      setActiveView('channels');
+
+      const knownCh = dbChannels.find((c) => c.id === channelId);
+      if (!knownCh) {
+        getDoc(doc(db, 'channels', channelId))
+          .then((snap) => {
+            if (!snap.exists()) return;
+            const fetched = { ...(snap.data() as ChannelItem), id: snap.id };
+            setDbChannels((prev) =>
+              prev.some((c) => c.id === fetched.id) ? prev : [fetched, ...prev]
+            );
+            if (fetched.ownerId && !dbProfiles.some((p) => p.uid === fetched.ownerId)) {
+              getDoc(doc(db, 'publicProfiles', fetched.ownerId))
+                .then((pSnap) => {
+                  if (pSnap.exists()) {
+                    const p = { ...(pSnap.data() as PublicProfile), uid: pSnap.id };
+                    setDbProfiles((prev) =>
+                      prev.some((x) => x.uid === p.uid) ? prev : [p, ...prev]
+                    );
+                  }
+                })
+                .catch(() => {});
+            }
+          })
+          .catch(() => {});
+      } else if (knownCh.ownerId && !dbProfiles.some((p) => p.uid === knownCh.ownerId)) {
+        getDoc(doc(db, 'publicProfiles', knownCh.ownerId))
+          .then((pSnap) => {
+            if (pSnap.exists()) {
+              const p = { ...(pSnap.data() as PublicProfile), uid: pSnap.id };
+              setDbProfiles((prev) =>
+                prev.some((x) => x.uid === p.uid) ? prev : [p, ...prev]
+              );
+            }
+          })
+          .catch(() => {});
+      }
+    },
+    [dbChannels, dbProfiles]
+  );
 
   const handleSelectNav = useCallback((tab: NavTab) => {
     setPlayingVideoId(null);
+    setOfflinePlayingVideo(null);
     setActiveView(tab);
   }, []);
 
-  const viewedProfile = useMemo(() => {
+  const viewedProfile = useMemo<PublicProfile | null>(() => {
     if (selectedChannelId) {
       const ch = allChannels.find((c) => c.id === selectedChannelId);
       if (ch) {
-        return allProfiles.find((p) => p.uid === ch.ownerId) || null;
+        const found = allProfiles.find((p) => p.uid === ch.ownerId);
+        if (found) return found;
+        return {
+          uid: ch.ownerId,
+          displayName: ch.ownerName || ch.name,
+          handle: ch.handle || sanitizeHandle(ch.name),
+          bio: ch.description || '',
+          avatarUrl: ch.ownerAvatarUrl || ch.avatarUrl || '',
+          followersCount: ch.subscribersCount || 0,
+          followingCount: 0,
+          postsCount: ch.videosCount || 0,
+        };
+      }
+      const vid = allVideos.find((v) => v.channelId === selectedChannelId);
+      if (vid) {
+        const found = allProfiles.find((p) => p.uid === vid.authorId);
+        if (found) return found;
+        return {
+          uid: vid.authorId,
+          displayName: vid.authorName || vid.channelName || 'Kanal',
+          handle: sanitizeHandle(vid.channelName || vid.authorName || 'kanal'),
+          bio: '',
+          avatarUrl: vid.authorAvatarUrl || '',
+          followersCount: localFollowsOverlay[vid.authorId] || 0,
+          followingCount: 0,
+          postsCount: 0,
+        };
+      }
+      // Never fall back to currentProfile when a specific other channel was clicked
+      return {
+        uid: selectedChannelId,
+        displayName: 'Kanal',
+        handle: sanitizeHandle(selectedChannelId),
+        bio: '',
+        avatarUrl: '',
+        followersCount: 0,
+        followingCount: 0,
+        postsCount: 0,
+      };
+    }
+
+    if (viewedProfileUid) {
+      const found = allProfiles.find((p) => p.uid === viewedProfileUid);
+      if (found) return found;
+      const ch = allChannels.find((c) => c.ownerId === viewedProfileUid);
+      if (ch) {
+        return {
+          uid: ch.ownerId,
+          displayName: ch.ownerName || ch.name,
+          handle: ch.handle || sanitizeHandle(ch.name),
+          bio: ch.description || '',
+          avatarUrl: ch.ownerAvatarUrl || ch.avatarUrl || '',
+          followersCount: ch.subscribersCount || 0,
+          followingCount: 0,
+          postsCount: ch.videosCount || 0,
+        };
+      }
+      const vid = allVideos.find((v) => v.authorId === viewedProfileUid);
+      if (vid) {
+        return {
+          uid: vid.authorId,
+          displayName: vid.authorName || vid.channelName || 'Kanal',
+          handle: sanitizeHandle(vid.authorName || vid.channelName || 'kanal'),
+          bio: '',
+          avatarUrl: vid.authorAvatarUrl || '',
+          followersCount: Math.max(0, localFollowsOverlay[vid.authorId] || 0),
+          followingCount: 0,
+          postsCount: 0,
+        };
+      }
+      const story = allStories.find((s) => s.authorId === viewedProfileUid);
+      if (story) {
+        return {
+          uid: story.authorId,
+          displayName: story.authorName || 'Kanal',
+          handle: sanitizeHandle(story.authorName || 'kanal'),
+          bio: '',
+          avatarUrl: story.authorAvatarUrl || '',
+          followersCount: Math.max(0, localFollowsOverlay[story.authorId] || 0),
+          followingCount: 0,
+          postsCount: 0,
+        };
+      }
+      // Never fall back to currentProfile when a specific other user was clicked
+      return {
+        uid: viewedProfileUid,
+        displayName: 'İstifadəçi',
+        handle: sanitizeHandle(viewedProfileUid.slice(0, 12)),
+        bio: '',
+        avatarUrl: '',
+        followersCount: Math.max(0, localFollowsOverlay[viewedProfileUid] || 0),
+        followingCount: 0,
+        postsCount: 0,
+      };
+    }
+
+    return currentProfile || null;
+  }, [
+    selectedChannelId,
+    viewedProfileUid,
+    allChannels,
+    allProfiles,
+    allVideos,
+    allStories,
+    currentProfile,
+    localFollowsOverlay,
+  ]);
+
+  const activeChannel = useMemo<ChannelItem | null>(() => {
+    if (selectedChannelId) {
+      const found = allChannels.find((c) => c.id === selectedChannelId);
+      if (found) return found;
+      const vid = allVideos.find((v) => v.channelId === selectedChannelId);
+      if (vid) {
+        return {
+          id: selectedChannelId,
+          ownerId: vid.authorId,
+          ownerName: vid.authorName,
+          ownerAvatarUrl: vid.authorAvatarUrl,
+          name: vid.channelName || vid.authorName,
+          handle: sanitizeHandle(vid.channelName || vid.authorName || 'kanal'),
+          description: '',
+          bannerUrl: '',
+          avatarUrl: vid.authorAvatarUrl,
+          subscribersCount: Math.max(0, localSubsOverlay[selectedChannelId] || 0),
+          videosCount: allVideos.filter((v) => v.channelId === selectedChannelId).length,
+          createdAt: vid.createdAt,
+          updatedAt: vid.updatedAt,
+        };
       }
     }
-    if (viewedProfileUid) {
-      return allProfiles.find((p) => p.uid === viewedProfileUid) || null;
-    }
-    return currentProfile || null;
-  }, [selectedChannelId, viewedProfileUid, allChannels, allProfiles, currentProfile]);
-
-  const activeChannel = useMemo(() => {
-    if (selectedChannelId) {
-      return allChannels.find((c) => c.id === selectedChannelId) || null;
-    }
     if (viewedProfile) {
-      return allChannels.find((c) => c.ownerId === viewedProfile.uid) || null;
+      const found = allChannels.find((c) => c.ownerId === viewedProfile.uid);
+      if (found) return found;
+      const fallbackId = `ch_${viewedProfile.uid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 16)}`;
+      return {
+        id: fallbackId,
+        ownerId: viewedProfile.uid,
+        ownerName: viewedProfile.displayName,
+        ownerAvatarUrl: viewedProfile.avatarUrl,
+        name: viewedProfile.displayName,
+        handle: viewedProfile.handle,
+        description: viewedProfile.bio || '',
+        bannerUrl: '',
+        avatarUrl: viewedProfile.avatarUrl,
+        subscribersCount: Math.max(
+          0,
+          (viewedProfile.followersCount || 0) + (localSubsOverlay[fallbackId] || 0)
+        ),
+        videosCount: allVideos.filter((v) => v.authorId === viewedProfile.uid).length,
+        createdAt: viewedProfile.createdAt || Date.now(),
+        updatedAt: Date.now(),
+      };
     }
     return null;
-  }, [selectedChannelId, viewedProfile, allChannels]);
+  }, [selectedChannelId, viewedProfile, allChannels, allVideos, localSubsOverlay]);
 
   useEffect(() => {
     const targets = [uid, viewedProfile?.uid].filter((v): v is string => Boolean(v));
@@ -2944,7 +3328,10 @@ function QaimZekiApp() {
             }
             isLiked={likedVideoIds.has(activeWatchVideo.id)}
             isSaved={savedVideoIds.includes(activeWatchVideo.id)}
-            isSubscribed={subscribedIds.has(activeWatchVideo.channelId)}
+            isSubscribed={subscribedIds.has(
+              activeWatchVideo.channelId ||
+                `ch_${activeWatchVideo.authorId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 16)}`
+            )}
             currentUid={currentProfile?.uid || null}
             isAdmin={isAdminPowerUser}
             onAdminAction={(target) => setAdminActionTarget(target)}
@@ -3068,7 +3455,8 @@ function QaimZekiApp() {
             showToast('Xoş gəldin!');
           }}
           onRecoverySuccess={(session: RecoverySessionInfo) => {
-            const isUmailSession = session.token.startsWith('uml.');
+            const isUmailSession =
+              session.token.startsWith('uml.') || session.token.startsWith('umlloc.');
             setRecoveryUserEmail(session.account.email || null);
             setCurrentProfile({
               uid: session.account.uid,

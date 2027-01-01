@@ -980,7 +980,12 @@ export const LongVideoPlayer: React.FC<LongVideoPlayerProps> = ({
               </button>
 
               <button
-                onClick={() => onToggleSubscribe(video.channelId)}
+                onClick={() =>
+                  onToggleSubscribe(
+                    video.channelId ||
+                      `ch_${video.authorId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 16)}`
+                  )
+                }
                 className={`min-h-[36px] px-4 rounded-full text-xs font-semibold cursor-pointer transition-colors shrink-0 ${
                   isSubscribed
                     ? 'bg-[#1a2234] text-[#cbd5e1] border border-white/10'
@@ -1278,7 +1283,7 @@ export const LongVideoPlayer: React.FC<LongVideoPlayerProps> = ({
               >
                 <span>
                   <span className="font-semibold text-white tabular-nums">
-                    {comments.length || video.commentsCount} {s.comments}
+                    {Math.max(video.commentsCount || 0, comments.length)} {s.comments}
                   </span>
                   <span className="text-[#8b95a7] ml-2">
                     {comments[0]?.text || s.firstComment}

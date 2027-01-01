@@ -92,7 +92,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
           >
             {video.title}
           </button>
-          <p className="text-xs text-[#8b95a7] mt-0.5 tabular-nums truncate">
+          <button
+            type="button"
+            onClick={() => onOpenProfile(video.authorId)}
+            className="text-left text-xs text-[#8b95a7] hover:text-white mt-0.5 tabular-nums truncate block max-w-full cursor-pointer transition-colors"
+          >
             {video.authorName}
             {(() => {
               const flag = getCountryFlag(countryByUid?.[video.authorId]);
@@ -100,7 +104,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             })()}{' '}
             · {formatCompactCount(video.viewsCount)} {s.views} ·{' '}
             {formatRelativeTime(video.createdAt)}
-          </p>
+          </button>
         </div>
         <button
           onClick={() => onPlayVideo(video)}

@@ -413,17 +413,17 @@ service cloud.firestore {
         && incoming().postsCount == 0
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(userId)
         && isValidPublicProfile(incoming())
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'handle', 'bio', 'avatarUrl', 'updatedAt'])) ||
+          (isVerifiedUser() && isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'handle', 'bio', 'avatarUrl', 'updatedAt'])) ||
           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['followingCount', 'updatedAt'])
             && (incoming().followingCount == existing().followingCount + 1 || incoming().followingCount == existing().followingCount - 1)) ||
-          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['postsCount', 'updatedAt'])
+          (isVerifiedUser() && isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['postsCount', 'updatedAt'])
             && (incoming().postsCount == existing().postsCount + 1 || incoming().postsCount == existing().postsCount - 1)) ||
           (incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'updatedAt'])
             && (
@@ -464,14 +464,14 @@ service cloud.firestore {
         && (resource.data.followerId == request.auth.uid || resource.data.targetId == request.auth.uid);
       allow list: if isSignedIn()
         && (resource.data.followerId == request.auth.uid || resource.data.targetId == request.auth.uid);
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(followId)
         && isValidFollow(incoming())
         && incoming().followerId == request.auth.uid
         && followId == (request.auth.uid + '_' + incoming().targetId)
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidId(followId)
         && existing().followerId == request.auth.uid;
     }
@@ -488,16 +488,16 @@ service cloud.firestore {
         && incoming().videosCount == 0
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(channelId)
         && isValidChannel(incoming())
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (existing().ownerId == request.auth.uid
+          (isVerifiedUser() && existing().ownerId == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'handle', 'description', 'bannerUrl', 'avatarUrl', 'ownerName', 'ownerAvatarUrl', 'updatedAt'])) ||
-          (existing().ownerId == request.auth.uid
+          (isVerifiedUser() && existing().ownerId == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly(['videosCount', 'updatedAt'])
             && (incoming().videosCount == existing().videosCount + 1 || incoming().videosCount == existing().videosCount - 1)) ||
           (incoming().diff(existing()).affectedKeys().hasOnly(['subscribersCount', 'updatedAt'])
@@ -517,14 +517,14 @@ service cloud.firestore {
     match /channelSubscriptions/{subId} {
       allow get: if isSignedIn() && isValidId(subId) && resource.data.subscriberId == request.auth.uid;
       allow list: if isSignedIn() && resource.data.subscriberId == request.auth.uid;
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(subId)
         && isValidChannelSub(incoming())
         && incoming().subscriberId == request.auth.uid
         && subId == (request.auth.uid + '_' + incoming().channelId)
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidId(subId)
         && existing().subscriberId == request.auth.uid;
     }
@@ -542,7 +542,7 @@ service cloud.firestore {
         && incoming().commentsCount == 0
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(videoId)
         && isValidVideo(incoming())
         && incoming().authorId == existing().authorId
@@ -550,7 +550,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (existing().authorId == request.auth.uid
+          (isVerifiedUser() && existing().authorId == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'thumbnailUrl', 'updatedAt'])) ||
           (incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
             && (
@@ -573,14 +573,14 @@ service cloud.firestore {
     match /videoLikes/{likeId} {
       allow get: if isSignedIn() && isValidId(likeId) && resource.data.userId == request.auth.uid;
       allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(likeId)
         && isValidVideoLike(incoming())
         && incoming().userId == request.auth.uid
         && likeId == (request.auth.uid + '_' + incoming().videoId)
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidId(likeId)
         && existing().userId == request.auth.uid;
     }
@@ -589,13 +589,13 @@ service cloud.firestore {
     match /videoComments/{commentId} {
       allow get: if isValidId(commentId);
       allow list: if resource.data.videoId > '';
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(commentId)
         && isValidVideoComment(incoming())
         && incoming().authorId == request.auth.uid
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidId(commentId)
         && (existing().authorId == request.auth.uid || isModerator());
     }
