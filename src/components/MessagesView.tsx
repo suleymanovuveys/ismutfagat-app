@@ -3,18 +3,14 @@ import {
   ArrowLeft,
   Check,
   CheckCheck,
-  Eye,
-  EyeOff,
   Film,
   Image as ImageIcon,
   Languages,
-  Loader2,
   MessageCircle,
   Mic,
   Paperclip,
   Pause,
   Phone,
-  PhoneCall,
   Play,
   Plus,
   Search,
@@ -30,12 +26,7 @@ import { translateTextViaServer } from '../lib/socialHubService';
 import {
   type CallKind,
   type CallSignalEvent,
-  getMyPhone,
-  getUserPhone,
   inviteCall,
-  type MyPhoneRecord,
-  type PhoneVisibility,
-  saveMyPhone,
   subscribeCallEvents,
 } from '../lib/callService';
 import {
@@ -481,15 +472,6 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   const [translatedById, setTranslatedById] = useState<Record<string, string>>({});
   const [translatingId, setTranslatingId] = useState<string | null>(null);
 
-  // Optional Phone Number modal state (inbox) + partner phone state (active chat)
-  const [showPhoneModal, setShowPhoneModal] = useState(false);
-  const [myPhone, setMyPhone] = useState<MyPhoneRecord | null>(null);
-  const [phoneInput, setPhoneInput] = useState('');
-  const [phoneVis, setPhoneVis] = useState<PhoneVisibility>('everyone');
-  const [savingPhone, setSavingPhone] = useState(false);
-  const [phoneError, setPhoneError] = useState('');
-  const [partnerPhone, setPartnerPhone] = useState<{ phone: string; telUri: string } | null>(null);
-
   // Real WebRTC Audio/Video Call state
   const [callSession, setCallSession] = useState<CallSessionState | null>(null);
   const [acceptedSignal, setAcceptedSignal] = useState<{ callId: string; ts: number } | null>(null);
@@ -529,24 +511,6 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
       }
     };
   }, []);
-
-  // Load saved optional phone number once signed in
-  useEffect(() => {
-    if (!currentUser) {
-      setMyPhone(null);
-      return;
-    }
-    let active = true;
-    void getMyPhone().then((rec) => {
-      if (!active) return;
-      setMyPhone(rec);
-      setPhoneInput(rec?.phone || '');
-      setPhoneVis(rec?.visibility || 'everyone');
-    });
-    return () => {
-      active = false;
-    };
-  }, [currentUser]);
 
   // Subscribe to real-time call signaling SSE while signed in
   useEffect(() => {
@@ -630,26 +594,6 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
     () => (activeConv ? getPartner(activeConv) : null),
     [activeConv, getPartner]
   );
-
-  // Load partner's voluntarily shared phone number when entering chat
-  useEffect(() => {
-    if (!currentUser || !activePartner) {
-      setPartnerPhone(null);
-      return;
-    }
-    let active = true;
-    void getUserPhone(activePartner.uid).then((info) => {
-      if (!active) return;
-      if (info.phone && info.telUri) {
-        setPartnerPhone({ phone: info.phone, telUri: info.telUri });
-      } else {
-        setPartnerPhone(null);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [currentUser, activePartner]);
 
   const activeStories = useMemo(() => stories.filter((st) => st.expiresAtMs > Date.now()), [stories]);
   const featuredShort = useMemo(() => videos.find((v) => v.kind === 'short') || videos[0], [videos]);
@@ -807,7 +751,6 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
         peerUid: activePartner.uid,
         peerName: activePartner.name,
         peerAvatar: activePartner.avatar,
-        peerPhone: partnerPhone,
       });
       const res = await inviteCall({
         targetUid: activePartner.uid,
@@ -830,7 +773,6 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
             ? {
                 ...prev,
                 phase: 'offline',
-                peerPhone: res.targetPhone || partnerPhone,
                 statusText: res.message || 'İstifadəçi hazırda onlayn deyil.',
               }
             : prev
@@ -843,45 +785,12 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
               ...prev,
               phase: 'ringing',
               callId: res.callId || null,
-              peerPhone: res.targetPhone || partnerPhone,
             }
           : prev
       );
     },
-    [activePartner, callingBusy, currentUser, onSignIn, partnerPhone]
+    [activePartner, callingBusy, currentUser, onSignIn]
   );
-
-  const handleSavePhoneForm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPhoneError('');
-    setSavingPhone(true);
-    const res = await saveMyPhone(phoneInput, phoneVis);
-    setSavingPhone(false);
-    if (!res.ok) {
-      setPhoneError(res.message);
-      return;
-    }
-    setMyPhone(res.record);
-    setPhoneInput(res.record?.phone || '');
-    setPhoneVis(res.record?.visibility || 'everyone');
-    setShowPhoneModal(false);
-    showTempNotice(res.record ? 'Telefon nömrəsi yadda saxlandı.' : 'Nömrə silindi.');
-  };
-
-  const handleRemovePhone = async () => {
-    setSavingPhone(true);
-    setPhoneError('');
-    const res = await saveMyPhone('', 'hidden');
-    setSavingPhone(false);
-    if (!res.ok) {
-      setPhoneError(res.message);
-      return;
-    }
-    setMyPhone(null);
-    setPhoneInput('');
-    setShowPhoneModal(false);
-    showTempNotice('Telefon nömrəsi silindi.');
-  };
 
   const callModalElement = callSession ? (
     <MessageCallModal
@@ -1011,33 +920,17 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                       </span>
                     )}
                   </div>
-                  {partnerPhone ? (
-                    <div className="text-[11px] text-emerald-400 truncate tabular-nums">
-                      {partnerPhone.phone}
+                  {partnerProfile?.handle && (
+                    <div className="text-[11px] text-[#8b95a7] truncate">
+                      @{partnerProfile.handle}
                     </div>
-                  ) : (
-                    partnerProfile?.handle && (
-                      <div className="text-[11px] text-[#8b95a7] truncate">
-                        @{partnerProfile.handle}
-                      </div>
-                    )
                   )}
                 </div>
               </button>
             </div>
 
-            {/* Right: Optional direct tel: call + real Audio Call + Video Call */}
+            {/* Right: Audio Call + Video Call */}
             <div className="flex items-center gap-1.5 shrink-0">
-              {partnerPhone && (
-                <a
-                  href={`tel:${partnerPhone.telUri}`}
-                  title={`Nömrə ilə zəng et: ${partnerPhone.phone}`}
-                  aria-label="Nömrə ilə zəng et"
-                  className="w-9 h-9 rounded-full bg-emerald-500/18 border border-emerald-400/35 text-emerald-300 hover:bg-emerald-500/28 flex items-center justify-center transition-colors"
-                >
-                  <PhoneCall className="w-4 h-4" />
-                </a>
-              )}
               <button
                 type="button"
                 disabled={callingBusy}
@@ -1295,26 +1188,6 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
             <h1 className="font-display text-2xl font-bold text-white truncate">{s.messages}</h1>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {currentUser && (
-              <button
-                type="button"
-                onClick={() => {
-                  setPhoneError('');
-                  setPhoneInput(myPhone?.phone || '');
-                  setPhoneVis(myPhone?.visibility || 'everyone');
-                  setShowPhoneModal(true);
-                }}
-                title="İstəyə görə nömrə əlavə et"
-                className={`min-h-[36px] px-3 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  myPhone
-                    ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
-                    : 'bg-[#151c2b] border-white/[0.09] text-[#cbd5e1] hover:text-white'
-                }`}
-              >
-                <Phone className="w-3.5 h-3.5" />
-                <span>{myPhone ? 'Nömrəm' : 'Nömrə'}</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setShowNewChat(true)}
@@ -1441,111 +1314,6 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                 )}
               </div>
             )}
-          </div>
-        )}
-
-        {/* Optional Phone Number Modal */}
-        {showPhoneModal && (
-          <div
-            className="fixed inset-0 z-70 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={() => setShowPhoneModal(false)}
-          >
-            <form
-              onSubmit={handleSavePhoneForm}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm rounded-2xl bg-[#121826] border border-white/12 p-5 space-y-4 shadow-2xl"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Phone className="w-4 h-4 text-[#38bdf8]" />
-                  <h2 className="text-sm font-bold text-white">Əlaqə nömrəsi (istəyə görə)</h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowPhoneModal(false)}
-                  aria-label="Bağla"
-                  className="text-[#8b95a7] hover:text-white cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <p className="text-xs text-[#8b95a7] leading-relaxed">
-                Bu hissə tamamilə istəyə görədir. Nömrənizi əlavə etsəniz və görünür seçsəniz,
-                mesajlaşdığınız şəxslər sizə birbaşa nömrə ilə zəng edə bilər.
-              </p>
-
-              <div className="space-y-2">
-                <label className="block text-[11px] font-semibold text-[#cbd5e1]">
-                  Telefon nömrəsi
-                </label>
-                <input
-                  type="tel"
-                  value={phoneInput}
-                  onChange={(e) => {
-                    setPhoneInput(e.target.value);
-                    if (phoneError) setPhoneError('');
-                  }}
-                  placeholder="+994 50 123 45 67"
-                  maxLength={24}
-                  className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#0a0e17] border border-white/12 text-sm text-white placeholder:text-[#64748b] focus:outline-none focus:border-[#2f7cf6]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPhoneVis('everyone')}
-                  className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-                    phoneVis === 'everyone'
-                      ? 'bg-[#2563eb]/20 border-[#38bdf8]/55 text-white'
-                      : 'bg-[#0a0e17] border-white/10 text-[#8b95a7]'
-                  }`}
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>Görünür</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPhoneVis('hidden')}
-                  className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-                    phoneVis === 'hidden'
-                      ? 'bg-amber-500/20 border-amber-400/55 text-amber-200'
-                      : 'bg-[#0a0e17] border-white/10 text-[#8b95a7]'
-                  }`}
-                >
-                  <EyeOff className="w-3.5 h-3.5" />
-                  <span>Gizli</span>
-                </button>
-              </div>
-
-              {phoneError && (
-                <p className="text-xs text-rose-300 bg-rose-500/15 border border-rose-400/30 rounded-xl px-3 py-2">
-                  {phoneError}
-                </p>
-              )}
-
-              <div className="flex items-center gap-2 pt-1">
-                {myPhone && (
-                  <button
-                    type="button"
-                    disabled={savingPhone}
-                    onClick={() => void handleRemovePhone()}
-                    className="min-h-[40px] px-3.5 rounded-xl bg-rose-500/18 border border-rose-400/35 text-rose-200 text-xs font-semibold cursor-pointer hover:bg-rose-500/28 disabled:opacity-50"
-                  >
-                    Sil
-                  </button>
-                )}
-                <button
-                  type="submit"
-                  disabled={savingPhone}
-                  className="flex-1 min-h-[40px] rounded-xl qz-blue-btn text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  {savingPhone && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Yadda saxla</span>
-                </button>
-              </div>
-            </form>
           </div>
         )}
 

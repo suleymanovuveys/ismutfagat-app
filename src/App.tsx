@@ -151,6 +151,15 @@ import {
   persistLocalSubscribe,
   removeLocalComment,
 } from './lib/localSocialStore';
+import {
+  appendLocalMessage,
+  loadLocalConversations,
+  loadLocalMessages,
+  mergeConversations,
+  mergeMessages,
+  removeLocalMessage,
+  upsertLocalConversation,
+} from './lib/localChatStore';
 
 const SEEN_STORIES_KEY = 'qaim_zeki_seen_stories';
 const LANG_KEY = 'qaimzeki_lang';
@@ -662,10 +671,22 @@ function QaimZekiApp() {
     setLocalFollowsOverlay(localEdges.followDeltas);
   }, [currentProfile?.uid]);
 
-  // Real-time conversations listener
+  // Real-time conversations listener (falls back cleanly to local store for Umail/recovery sessions)
   const uid = currentProfile?.uid;
   useEffect(() => {
-    if (!authReady || !uid) return;
+    if (!uid) {
+      setConversations([]);
+      return;
+    }
+    const localList = loadLocalConversations(uid);
+    if (!auth.currentUser) {
+      setConversations(localList);
+      return;
+    }
+    if (!authReady) return;
+    if (localList.length > 0) {
+      setConversations((prev) => mergeConversations(prev, localList));
+    }
     const convQuery = query(
       collection(db, 'conversations'),
       where('participantIds', 'array-contains', uid),
@@ -674,13 +695,14 @@ function QaimZekiApp() {
     const unsub = onSnapshot(
       convQuery,
       (snap) => {
-        const list = snap.docs
+        const remoteList = snap.docs
           .map((d) => ({ ...(d.data() as ConversationItem), id: d.id }))
           .sort((a, b) => toMillis(b.lastMessageAt) - toMillis(a.lastMessageAt));
-        setConversations(list);
+        setConversations(mergeConversations(remoteList, loadLocalConversations(uid)));
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'conversations');
+        setConversations(loadLocalConversations(uid));
+        console.warn('conversations listener notice:', error);
       }
     );
     return unsub;
@@ -688,28 +710,36 @@ function QaimZekiApp() {
 
   // Real-time active thread messages listener
   useEffect(() => {
-    if (!authReady || !uid || !activeConversationId) {
+    if (!uid || !activeConversationId) {
       setMessages([]);
       return;
     }
+    const localMsgs = loadLocalMessages(activeConversationId);
+    if (!auth.currentUser) {
+      setMessages(localMsgs);
+      return;
+    }
+    if (!authReady) return;
+    setMessages((prev) => mergeMessages(prev, localMsgs));
     const msgPath = `conversations/${activeConversationId}/messages`;
     const msgQuery = query(collection(db, msgPath), orderBy('createdAt', 'asc'), limit(120));
     const unsub = onSnapshot(
       msgQuery,
       (snap) => {
-        const list = snap.docs.map((d) => ({ ...(d.data() as ChatMessage), id: d.id }));
-        setMessages(list);
+        const remoteList = snap.docs.map((d) => ({ ...(d.data() as ChatMessage), id: d.id }));
+        setMessages(mergeMessages(remoteList, loadLocalMessages(activeConversationId)));
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, msgPath);
+        setMessages(loadLocalMessages(activeConversationId));
+        console.warn('messages listener notice:', error);
       }
     );
     return unsub;
   }, [authReady, uid, activeConversationId]);
 
-  // Real-time notifications listener
+  // Real-time notifications listener (Firebase Auth sessions only)
   useEffect(() => {
-    if (!authReady || !uid) return;
+    if (!authReady || !uid || !auth.currentUser) return;
     const notifQuery = query(
       collection(db, 'notifications'),
       where('recipientId', '==', uid),
@@ -724,7 +754,7 @@ function QaimZekiApp() {
         setNotifications(list);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'notifications');
+        console.warn('notifications listener notice:', error);
       }
     );
     return unsub;
@@ -2267,35 +2297,74 @@ function QaimZekiApp() {
         openAuth();
         return;
       }
+      if (!target?.uid || target.uid === currentProfile.uid) {
+        showToast('Başqa bir istifadəçi seçin');
+        return;
+      }
       const sorted = [currentProfile.uid, target.uid].sort() as [string, string];
       const convId = `${sorted[0]}__${sorted[1]}`.replace(/[^a-zA-Z0-9_-]/g, '_');
-      const existingConv = conversations.find((c) => c.id === convId);
+      const existingConv =
+        conversations.find((c) => c.id === convId) ||
+        loadLocalConversations(currentProfile.uid).find((c) => c.id === convId);
       if (existingConv) {
+        setConversations((prev) =>
+          prev.some((c) => c.id === existingConv.id) ? prev : [existingConv, ...prev]
+        );
         setActiveConversationId(existingConv.id);
         setActiveView('messages');
         return;
       }
+
       const isA = sorted[0] === currentProfile.uid;
+      const nowMs = Date.now();
+      const newConv: ConversationItem = {
+        id: convId,
+        participantIds: sorted,
+        participantAName: (isA ? currentProfile.displayName : target.displayName || 'İstifadəçi').slice(0, 60),
+        participantAAvatar: isA ? currentProfile.avatarUrl : target.avatarUrl || '',
+        participantBName: (isA ? target.displayName || 'İstifadəçi' : currentProfile.displayName).slice(0, 60),
+        participantBAvatar: isA ? target.avatarUrl || '' : currentProfile.avatarUrl,
+        lastMessageText: '',
+        lastMessageType: 'text',
+        lastMessageSenderId: '',
+        lastMessageAt: nowMs,
+        createdAt: nowMs,
+      };
+
+      // Add to state immediately so thread view opens without waiting for Firestore roundtrip
+      setConversations((prev) => [newConv, ...prev.filter((c) => c.id !== convId)]);
+      setActiveConversationId(convId);
+      setActiveView('messages');
+
+      if (!auth.currentUser) {
+        upsertLocalConversation(newConv);
+        return;
+      }
+
       try {
-        await setDoc(doc(db, 'conversations', convId), {
-          participantIds: sorted,
-          participantAName: isA ? currentProfile.displayName : target.displayName,
-          participantAAvatar: isA ? currentProfile.avatarUrl : target.avatarUrl,
-          participantBName: isA ? target.displayName : currentProfile.displayName,
-          participantBAvatar: isA ? target.avatarUrl : currentProfile.avatarUrl,
+        const convRef = doc(db, 'conversations', convId);
+        const snap = await getDoc(convRef).catch(() => null);
+        if (snap && snap.exists()) {
+          return;
+        }
+        await setDoc(convRef, {
+          participantIds: newConv.participantIds,
+          participantAName: newConv.participantAName,
+          participantAAvatar: newConv.participantAAvatar,
+          participantBName: newConv.participantBName,
+          participantBAvatar: newConv.participantBAvatar,
           lastMessageText: '',
           lastMessageType: 'text',
           lastMessageSenderId: '',
           lastMessageAt: serverTimestamp(),
           createdAt: serverTimestamp(),
         });
-        setActiveConversationId(convId);
-        setActiveView('messages');
       } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, `conversations/${convId}`);
+        upsertLocalConversation(newConv);
+        console.warn('conversation local fallback:', error);
       }
     },
-    [currentProfile, conversations, openAuth]
+    [currentProfile, conversations, openAuth, showToast]
   );
 
   const handleSendMessage = useCallback(
@@ -2332,6 +2401,7 @@ function QaimZekiApp() {
         return;
       }
       const mid = makeDocId('msg');
+      const nowMs = Date.now();
       const conv = conversations.find((c) => c.id === activeConversationId);
       const previewText =
         payload.type === 'text'
@@ -2342,15 +2412,53 @@ function QaimZekiApp() {
               ? 'Şəkil'
               : 'Video';
 
+      const newMsg: ChatMessage = {
+        id: mid,
+        senderId: currentProfile.uid,
+        type: payload.type,
+        text: payload.text.slice(0, 1000),
+        mediaUrl: payload.mediaUrl,
+        durationSec: payload.durationSec,
+        waveform: payload.waveform,
+        storageMode: payload.storageMode,
+        readBy: [currentProfile.uid],
+        createdAt: nowMs,
+      };
+
+      if (payload.storageMode === 'local' && payload.localBlob) {
+        await saveLocalMediaBlob(mid, payload.localBlob);
+      }
+
+      // Optimistic message + conversation preview update so messages always appear immediately
+      setMessages((prev) => [...prev.filter((m) => m.id !== mid), newMsg]);
+      setConversations((prev) =>
+        prev
+          .map((c) =>
+            c.id === activeConversationId
+              ? {
+                  ...c,
+                  lastMessageText: previewText,
+                  lastMessageType: payload.type,
+                  lastMessageSenderId: currentProfile.uid,
+                  lastMessageAt: nowMs,
+                }
+              : c
+          )
+          .sort((a, b) => toMillis(b.lastMessageAt) - toMillis(a.lastMessageAt))
+      );
+
+      if (!auth.currentUser) {
+        if (conv) upsertLocalConversation(conv);
+        appendLocalMessage(activeConversationId, newMsg, previewText);
+        return;
+      }
+
       try {
-        if (payload.storageMode === 'local' && payload.localBlob) {
-          await saveLocalMediaBlob(mid, payload.localBlob);
-        }
         const batch = writeBatch(db);
         batch.set(doc(db, `conversations/${activeConversationId}/messages`, mid), {
           senderId: currentProfile.uid,
           type: payload.type,
-          text: payload.text,
+          text: newMsg.text,
           mediaUrl: payload.mediaUrl,
           durationSec: payload.durationSec,
           waveform: payload.waveform,
@@ -2379,27 +2487,31 @@ function QaimZekiApp() {
           }
         }
       } catch (error) {
-        handleFirestoreError(
-          error,
-          OperationType.CREATE,
-          `conversations/${activeConversationId}/messages/${mid}`
-        );
+        if (conv) upsertLocalConversation(conv);
+        appendLocalMessage(activeConversationId, newMsg, previewText);
+        console.warn('message local fallback:', error);
       }
     },
-    [currentProfile, activeConversationId, conversations, sendNotification, handleEnforceSelfBanAndDelete]
+    [
+      currentProfile,
+      activeConversationId,
+      conversations,
+      sendNotification,
+      showToast,
+      handleEnforceSelfBanAndDelete,
+    ]
   );
 
   const handleDeleteMessage = useCallback(
     async (msgId: string) => {
       if (!activeConversationId) return;
+      removeLocalMessage(activeConversationId, msgId);
+      setMessages((prev) => prev.filter((m) => m.id !== msgId));
+      if (!auth.currentUser) return;
       try {
         await deleteDoc(doc(db, `conversations/${activeConversationId}/messages`, msgId));
       } catch (error) {
-        handleFirestoreError(
-          error,
-          OperationType.DELETE,
-          `conversations/${activeConversationId}/messages/${msgId}`
-        );
+        console.warn('deleteMessage notice:', error);
       }
     },
     [activeConversationId]

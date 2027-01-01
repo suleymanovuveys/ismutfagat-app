@@ -644,13 +644,13 @@ service cloud.firestore {
         && request.auth.uid in resource.data.participantIds;
       allow list: if isSignedIn()
         && request.auth.uid in resource.data.participantIds;
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(conversationId)
         && isValidConversation(incoming())
         && request.auth.uid in incoming().participantIds
         && incoming().createdAt == request.time
         && incoming().lastMessageAt == request.time;
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(conversationId)
         && isValidConversation(incoming())
         && request.auth.uid in existing().participantIds
@@ -669,14 +669,14 @@ service cloud.firestore {
           && isConversationParticipant(conversationId);
         allow list: if isValidId(conversationId)
           && isConversationParticipant(conversationId);
-        allow create: if isVerifiedUser()
+        allow create: if isSignedIn()
           && isValidId(conversationId)
           && isValidId(messageId)
           && isNotBlockedInConversation(conversationId)
           && isValidChatMessage(incoming())
           && incoming().senderId == request.auth.uid
           && incoming().createdAt == request.time;
-        allow update: if isVerifiedUser()
+        allow update: if isSignedIn()
           && isValidId(conversationId)
           && isValidId(messageId)
           && isConversationParticipant(conversationId)
@@ -684,7 +684,7 @@ service cloud.firestore {
           && incoming().senderId == existing().senderId
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly(['readBy']);
-        allow delete: if isVerifiedUser()
+        allow delete: if isSignedIn()
           && isValidId(conversationId)
           && isValidId(messageId)
           && isConversationParticipant(conversationId)
