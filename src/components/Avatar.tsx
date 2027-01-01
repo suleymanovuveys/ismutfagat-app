@@ -1,4 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+
+export const DEFAULT_AVATAR_URL =
+  '/assets/aistudio/contact-icon-illustration-isolated_23-2151903357_8273807c.jpg';
 
 interface AvatarProps {
   src?: string;
@@ -18,22 +21,6 @@ const SIZE_MAP = {
   xl: 'w-20 h-20 text-2xl',
 };
 
-const PALETTES = [
-  'bg-gradient-to-br from-[#22d3ee] to-[#2563eb]',
-  'bg-gradient-to-br from-[#3b82f6] to-[#1d4ed8]',
-  'bg-gradient-to-br from-[#10b981] to-[#059669]',
-  'bg-gradient-to-br from-[#f59e0b] to-[#d97706]',
-  'bg-gradient-to-br from-[#06b6d4] to-[#0284c7]',
-];
-
-function pickColor(name: string): string {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) {
-    hash = (hash + name.charCodeAt(i)) % PALETTES.length;
-  }
-  return PALETTES[hash];
-}
-
 export const Avatar: React.FC<AvatarProps> = ({
   src,
   name,
@@ -44,8 +31,13 @@ export const Avatar: React.FC<AvatarProps> = ({
   className = '',
 }) => {
   const [failed, setFailed] = useState(false);
-  const initial = (name || 'U').trim().charAt(0).toUpperCase() || 'U';
-  const bg = gradientClass || pickColor(name || 'U');
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  const showCustom = Boolean(src && src.trim() && !failed);
+  const bg = showCustom ? gradientClass || 'bg-[#131823]' : 'bg-white';
 
   const ringClass = hasStory
     ? storySeen
@@ -57,7 +49,7 @@ export const Avatar: React.FC<AvatarProps> = ({
     <div
       className={`${SIZE_MAP[size]} rounded-full overflow-hidden shrink-0 ${bg} flex items-center justify-center font-bold text-white select-none ${ringClass} ${className}`}
     >
-      {src && !failed ? (
+      {showCustom ? (
         <img
           src={src}
           alt={name}
@@ -66,7 +58,11 @@ export const Avatar: React.FC<AvatarProps> = ({
           className="w-full h-full object-cover"
         />
       ) : (
-        <span>{initial}</span>
+        <img
+          src={DEFAULT_AVATAR_URL}
+          alt={name || 'Profil'}
+          className="w-full h-full object-cover scale-[1.24]"
+        />
       )}
     </div>
   );

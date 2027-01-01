@@ -133,13 +133,165 @@ export async function fetchUveysHealth(): Promise<UveysHealthStatus | null> {
   }
 }
 
+export type UveysAiMode = 'general' | 'code' | 'script' | 'translate' | 'study' | 'deep';
+
+export interface UveysImageAttachment {
+  mimeType: string;
+  dataBase64: string;
+}
+
 export async function askUveysBrain(payload: {
   message: string;
   history: UveysHistoryTurn[];
   preferredLang?: string;
+  mode?: UveysAiMode;
+  image?: UveysImageAttachment;
   appContext?: UveysAppContext;
 }): Promise<UveysBrainResponse | UveysServerError> {
   return postJson<UveysBrainResponse>('/api/uveys/chat', payload);
+}
+
+export async function streamUveysBrain(
+  payload: {
+    message: string;
+    history: UveysHistoryTurn[];
+    preferredLang?: string;
+    mode?: UveysAiMode;
+    image?: UveysImageAttachment;
+    appContext?: UveysAppContext;
+  },
+  callbacks: {
+    onDelta: (chunk: string, fullText: string) => void;
+    signal?: AbortSignal;
+  }
+): Promise<
+  | { ok: true; text: string; truncated: boolean; badge: string; aborted?: boolean }
+  | UveysServerError
+> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return {
+      ok: false,
+      code: 'OFFLINE',
+      message:
+        'İnternet bağlantısı yoxdur. Şəbəkə bağlantısını yoxlayıb yenidən cəhd edin.',
+    };
+  }
+
+  let res: Response;
+  try {
+    res = await fetch('/api/uveys/chat-stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: callbacks.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return { ok: true, text: '', truncated: false, badge: 'UveysAI', aborted: true };
+    }
+    return {
+      ok: false,
+      code: 'OFFLINE',
+      message: 'Serverə qoşulmaq mümkün olmadı.',
+    };
+  }
+
+  if (!res.ok) {
+    const errData = (await res.json().catch(() => null)) as {
+      code?: UveysServerError['code'];
+      message?: string;
+      retryAfterMs?: number;
+    } | null;
+    return {
+      ok: false,
+      code: errData?.code || 'SERVER_ERROR',
+      message: errData?.message || 'Axın cavabı başlatmaq alınmadı.',
+      retryAfterMs: errData?.retryAfterMs,
+    };
+  }
+
+  const ct = res.headers.get('content-type') || '';
+  if (!ct.includes('text/event-stream') || !res.body) {
+    return {
+      ok: false,
+      code: 'SERVER_ERROR',
+      message: 'Axın rejimi dəstəklənmir.',
+    };
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let fullText = '';
+  let truncated = false;
+  let badge = 'UveysAI';
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split('\n\n');
+      buffer = parts.pop() ?? '';
+
+      for (const block of parts) {
+        const line = block
+          .split('\n')
+          .find((l) => l.startsWith('data:'));
+        if (!line) continue;
+        const rawJson = line.slice(5).trim();
+        if (!rawJson) continue;
+        let evt: {
+          type?: string;
+          text?: string;
+          truncated?: boolean;
+          badge?: string;
+          code?: UveysServerError['code'];
+          message?: string;
+          retryAfterMs?: number;
+        };
+        try {
+          evt = JSON.parse(rawJson);
+        } catch {
+          continue;
+        }
+        if (evt.type === 'delta' && evt.text) {
+          fullText += evt.text;
+          callbacks.onDelta(evt.text, fullText);
+        } else if (evt.type === 'done') {
+          truncated = Boolean(evt.truncated);
+          if (evt.badge) badge = evt.badge;
+        } else if (evt.type === 'error') {
+          if (fullText) {
+            return { ok: true, text: fullText, truncated: true, badge };
+          }
+          return {
+            ok: false,
+            code: evt.code || 'SERVER_ERROR',
+            message: evt.message || 'Cavab zamanı xəta baş verdi.',
+            retryAfterMs: evt.retryAfterMs,
+          };
+        }
+      }
+    }
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return { ok: true, text: fullText, truncated: false, badge, aborted: true };
+    }
+    if (fullText) {
+      return { ok: true, text: fullText, truncated: true, badge };
+    }
+    return {
+      ok: false,
+      code: 'SERVER_ERROR',
+      message: 'Axın zamanı bağlantı kəsildi.',
+    };
+  }
+
+  if (!fullText.trim()) {
+    return { ok: false, code: 'SERVER_ERROR', message: 'Boş cavab alındı.' };
+  }
+  return { ok: true, text: fullText, truncated, badge };
 }
 
 export async function searchUveysWeb(payload: {

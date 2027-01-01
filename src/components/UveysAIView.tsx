@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Ban,
   BookOpen,
+  Brain,
   CalendarClock,
   Check,
   CheckCircle2,
@@ -18,10 +19,12 @@ import {
   Mic,
   MicOff,
   Plus,
+  RotateCcw,
   Search,
   Send,
   ShieldCheck,
   Sparkles,
+  Square,
   Trash2,
   Video,
   Volume2,
@@ -68,7 +71,10 @@ import {
   isNonSearchChatMessage,
   searchUveysWeb,
   shouldAutoSearchWeb,
+  streamUveysBrain,
+  type UveysAiMode,
   type UveysHistoryTurn,
+  type UveysImageAttachment,
 } from '../lib/uveysServerClient';
 import { Avatar } from './Avatar';
 import { InlineGeneratedImageCard, InlinePhotoEditorCard } from './UveysInlineImageCards';
@@ -223,39 +229,112 @@ function renderRichText(text: string): React.ReactNode {
     }
 
     const lines = block.split('\n');
-    return (
-      <React.Fragment key={`blk_${bIdx}`}>
-        {lines.map((line, lIdx) => {
-          const headingMatch = line.match(/^(#{1,4})\s+(.*)$/);
-          const bulletMatch = line.match(/^\s*[-*•]\s+(.*)$/);
-          const isLast = lIdx === lines.length - 1;
-          if (headingMatch) {
-            return (
-              <div
-                key={`h_${lIdx}`}
-                className="font-semibold text-white text-[14px] mt-2 mb-0.5 leading-snug"
-              >
-                {renderInlineMarkdown(headingMatch[2])}
-              </div>
-            );
-          }
-          if (bulletMatch) {
-            return (
-              <div key={`li_${lIdx}`} className="flex items-start gap-2 pl-1 my-0.5">
-                <span className="text-[#38bdf8] leading-relaxed select-none">•</span>
-                <span className="flex-1 min-w-0">{renderInlineMarkdown(bulletMatch[1])}</span>
-              </div>
-            );
-          }
-          return (
-            <React.Fragment key={`ln_${lIdx}`}>
-              {renderInlineMarkdown(line)}
-              {!isLast && '\n'}
-            </React.Fragment>
-          );
-        })}
-      </React.Fragment>
-    );
+    const nodes: React.ReactNode[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      // Markdown Table detection
+      if (
+        line.includes('|') &&
+        i + 1 < lines.length &&
+        /^\s*\|?[\s:-]+\|[\s|:-]+\|?\s*$/.test(lines[i + 1])
+      ) {
+        const parseRow = (r: string) =>
+          r
+            .trim()
+            .replace(/^\|/, '')
+            .replace(/\|$/, '')
+            .split('|')
+            .map((c) => c.trim());
+        const headers = parseRow(line);
+        const rows: string[][] = [];
+        let j = i + 2;
+        while (j < lines.length && lines[j].includes('|') && lines[j].trim().length > 0) {
+          rows.push(parseRow(lines[j]));
+          j += 1;
+        }
+        nodes.push(
+          <div
+            key={`tbl_${bIdx}_${i}`}
+            className="my-2 overflow-x-auto rounded-xl border border-white/[0.1] bg-[#0a0f1c]"
+          >
+            <table className="w-full text-left text-[12px] border-collapse">
+              <thead>
+                <tr className="bg-white/[0.05] border-b border-white/[0.08]">
+                  {headers.map((h, hi) => (
+                    <th key={hi} className="px-2.5 py-1.5 font-semibold text-white whitespace-nowrap">
+                      {renderInlineMarkdown(h)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row, ri) => (
+                  <tr key={ri} className="border-b border-white/[0.05] last:border-b-0">
+                    {row.map((cell, ci) => (
+                      <td key={ci} className="px-2.5 py-1.5 text-[#cbd5e1] align-top">
+                        {renderInlineMarkdown(cell)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+        i = j - 1;
+        continue;
+      }
+
+      const headingMatch = line.match(/^(#{1,4})\s+(.*)$/);
+      const bulletMatch = line.match(/^\s*[-*•]\s+(.*)$/);
+      const numMatch = line.match(/^\s*(\d+)\.\s+(.*)$/);
+      const quoteMatch = line.match(/^\s*>\s?(.*)$/);
+      const isLast = i === lines.length - 1;
+
+      if (headingMatch) {
+        nodes.push(
+          <div
+            key={`h_${bIdx}_${i}`}
+            className="font-semibold text-white text-[14px] mt-2 mb-0.5 leading-snug"
+          >
+            {renderInlineMarkdown(headingMatch[2])}
+          </div>
+        );
+      } else if (bulletMatch) {
+        nodes.push(
+          <div key={`li_${bIdx}_${i}`} className="flex items-start gap-2 pl-1 my-0.5">
+            <span className="text-[#38bdf8] leading-relaxed select-none">•</span>
+            <span className="flex-1 min-w-0">{renderInlineMarkdown(bulletMatch[1])}</span>
+          </div>
+        );
+      } else if (numMatch) {
+        nodes.push(
+          <div key={`ol_${bIdx}_${i}`} className="flex items-start gap-2 pl-0.5 my-0.5">
+            <span className="text-[#38bdf8] font-semibold text-[12px] tabular-nums min-w-[16px] leading-relaxed select-none">
+              {numMatch[1]}.
+            </span>
+            <span className="flex-1 min-w-0">{renderInlineMarkdown(numMatch[2])}</span>
+          </div>
+        );
+      } else if (quoteMatch) {
+        nodes.push(
+          <div
+            key={`bq_${bIdx}_${i}`}
+            className="my-1 pl-3 border-l-2 border-[#38bdf8]/60 text-[#cbd5e1] italic"
+          >
+            {renderInlineMarkdown(quoteMatch[1])}
+          </div>
+        );
+      } else {
+        nodes.push(
+          <React.Fragment key={`ln_${bIdx}_${i}`}>
+            {renderInlineMarkdown(line)}
+            {!isLast && '\n'}
+          </React.Fragment>
+        );
+      }
+    }
+    return <React.Fragment key={`blk_${bIdx}`}>{nodes}</React.Fragment>;
   });
 }
 
@@ -346,10 +425,18 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
   const [showPro, setShowPro] = useState(false);
   const [showVideoCall, setShowVideoCall] = useState(false);
   const [showVideoStudio, setShowVideoStudio] = useState(false);
-  const [aiMode, setAiMode] = useState<'general' | 'code' | 'script' | 'translate' | 'study'>('general');
+  const [aiMode, setAiMode] = useState<UveysAiMode>('general');
   const [listeningVoice, setListeningVoice] = useState(false);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const speechRecRef = useRef<{ stop?: () => void } | null>(null);
+  const streamAbortRef = useRef<AbortController | null>(null);
+  const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
+  const [pendingPhoto, setPendingPhoto] = useState<{
+    dataUrl: string;
+    mimeType: string;
+    dataBase64: string;
+    fileName: string;
+  } | null>(null);
   const [input, setInput] = useState('');
   const [thinking, setThinking] = useState(false);
   const [loadingMode, setLoadingMode] = useState<'idle' | 'chat' | 'search'>('idle');
@@ -477,34 +564,49 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
     setMessages((prev) => [...prev, msg]);
   };
 
-  const sendMessage = async (raw: string, opts?: { forceWebSearch?: boolean }) => {
-    const text = raw.trim();
+  const sendMessage = async (
+    raw: string,
+    opts?: { forceWebSearch?: boolean; imageOverride?: UveysImageAttachment; skipUserBubble?: boolean }
+  ) => {
+    const attached = opts?.imageOverride
+      ? { mimeType: opts.imageOverride.mimeType, dataBase64: opts.imageOverride.dataBase64, fileName: 'şəkil', dataUrl: '' }
+      : pendingPhoto;
+    const rawTrimmed = raw.trim();
+    const text = rawTrimmed || (attached ? 'Bu şəkildə nə var? Ətraflı təhlil et və kömək ol.' : '');
     if (!text || thinking) return;
 
     const currentReqId = ++reqIdRef.current;
     const recentHistory: UveysHistoryTurn[] = messages
       .filter((m) => m.sourceMode !== 'error' && m.text.trim().length > 0 && !isHebrewBlocked(m.text))
-      .slice(-12)
+      .slice(-14)
       .map((m) => ({
         role: m.role,
         text: m.text.slice(0, 1400),
       }));
 
-    const wantsWebSearch = Boolean(
-      opts?.forceWebSearch ||
-        shouldAutoSearchWeb(text) ||
-        (webSearchMode && !isNonSearchChatMessage(text))
-    );
+    const hasImage = Boolean(attached);
+    const wantsWebSearch =
+      !hasImage &&
+      Boolean(
+        opts?.forceWebSearch ||
+          shouldAutoSearchWeb(text) ||
+          (webSearchMode && !isNonSearchChatMessage(text))
+      );
 
     setShowPro(false);
     setShowQuickDrawer(false);
-    pushMessage({
-      id: nextMsgId('u'),
-      role: 'user',
-      text,
-      createdAtMs: Date.now(),
-    });
+    if (!opts?.skipUserBubble) {
+      pushMessage({
+        id: nextMsgId('u'),
+        role: 'user',
+        text: hasImage ? `📷 ${text}` : text,
+        createdAtMs: Date.now(),
+      });
+    }
     setInput('');
+    if (!opts?.imageOverride && pendingPhoto) {
+      setPendingPhoto(null);
+    }
     setThinking(true);
     setLoadingMode(wantsWebSearch ? 'search' : 'chat');
 
@@ -592,7 +694,7 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
     // 3b) 0ms Deterministic Fast-Path (verified math, roots, powers, percentages, unit conversions,
     // translations, Qaimzəki entities, AZ alphabet, H2O, classic logic puzzles) — 100% exact & saves AI quota
     const explicitSearch = Boolean(opts?.forceWebSearch || isExplicitWebSearch(text));
-    if (!explicitSearch && !shouldAutoSearchWeb(text)) {
+    if (!hasImage && !explicitSearch && !shouldAutoSearchWeb(text)) {
       const fastReply = answerUveysQuestion(
         text,
         contextSnapshot,
@@ -672,68 +774,147 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
       // seamlessly continue to the Stage 1 AI Brain instead of showing an error bubble.
     }
 
-    // 5) Stage 1: Server-side UveysAI Brain (bypassed cleanly while quota cooldown is active)
+    // 5) Stage 1: Real-time Streaming UveysAI Brain (multimodal + mode-routed)
     setLoadingMode('chat');
     try {
       const canCallServerChat = Date.now() >= serverChatCooldownUntilRef.current;
       if (canCallServerChat) {
-        const modePrefix =
-          aiMode === 'code'
-            ? '[Kod Köməkçisi rejimi: təmiz, izahlı və işlək kod yaz] '
-            : aiMode === 'script'
-              ? '[Video Ssenari & SEO rejimi: güclü başlıq, ssenari və hashtaglar yaz] '
-              : aiMode === 'translate'
-                ? '[Peşəkar Tərcümə rejimi: dəqiq və təbii tərcümə et] '
-                : aiMode === 'study'
-                  ? '[Müəllim rejimi: addım-addım, sadə və nümunə ilə izah et] '
-                  : '';
-        const brainRes = await askUveysBrain({
-          message: `${modePrefix}${text}`,
-          history: recentHistory,
-          preferredLang: memory.preferredLang || lang || 'az',
-          appContext: {
-            userDisplayName: contextSnapshot.userDisplayName,
-            isSignedIn: contextSnapshot.isSignedIn,
-            videosCount: contextSnapshot.videosCount,
-            shortsCount: contextSnapshot.shortsCount,
-            storiesCount: contextSnapshot.storiesCount,
-            channelsCount: contextSnapshot.channelsCount,
-            profilesCount: contextSnapshot.profilesCount,
-            issuesCount: contextSnapshot.issuesCount,
-            violationsCount: contextSnapshot.violationsCount,
-            lang: contextSnapshot.lang,
+        const appContextPayload = {
+          userDisplayName: contextSnapshot.userDisplayName,
+          isSignedIn: contextSnapshot.isSignedIn,
+          videosCount: contextSnapshot.videosCount,
+          shortsCount: contextSnapshot.shortsCount,
+          storiesCount: contextSnapshot.storiesCount,
+          channelsCount: contextSnapshot.channelsCount,
+          profilesCount: contextSnapshot.profilesCount,
+          issuesCount: contextSnapshot.issuesCount,
+          violationsCount: contextSnapshot.violationsCount,
+          lang: contextSnapshot.lang,
+        };
+        const imagePayload: UveysImageAttachment | undefined = attached
+          ? { mimeType: attached.mimeType, dataBase64: attached.dataBase64 }
+          : undefined;
+
+        const streamId = nextMsgId('a');
+        const abortCtrl = new AbortController();
+        streamAbortRef.current = abortCtrl;
+        let createdBubble = false;
+
+        const streamRes = await streamUveysBrain(
+          {
+            message: text,
+            history: recentHistory,
+            preferredLang: memory.preferredLang || lang || 'az',
+            mode: aiMode,
+            image: imagePayload,
+            appContext: appContextPayload,
           },
-        });
+          {
+            signal: abortCtrl.signal,
+            onDelta: (_chunk, fullText) => {
+              if (reqIdRef.current !== currentReqId) return;
+              if (!createdBubble) {
+                createdBubble = true;
+                setStreamingMsgId(streamId);
+                pushMessage({
+                  id: streamId,
+                  role: 'assistant',
+                  text: fullText,
+                  badge: 'UveysAI',
+                  sourceMode: 'ai',
+                  createdAtMs: Date.now(),
+                });
+              } else {
+                setMessages((prev) =>
+                  prev.map((m) => (m.id === streamId ? { ...m, text: fullText } : m))
+                );
+              }
+            },
+          }
+        );
+
+        streamAbortRef.current = null;
+        setStreamingMsgId(null);
         if (reqIdRef.current !== currentReqId) return;
 
-        if (brainRes.ok) {
+        if (streamRes.ok) {
+          if (streamRes.aborted) {
+            return;
+          }
+          const finalText = streamRes.truncated
+            ? `${streamRes.text}\n\n*Qeyd: Cavab uzun olduğu üçün qısaldıldı — **"davam et"** yazsanız qalan hissəni tamamlayım.*`
+            : streamRes.text;
           setMemory((prev) => ({ ...prev, lastUserText: text }));
-          pushMessage({
-            id: nextMsgId('a'),
-            role: 'assistant',
-            text: brainRes.text,
-            badge: brainRes.badge,
-            sourceMode: 'ai',
-            createdAtMs: Date.now(),
-          });
+          if (createdBubble) {
+            setMessages((prev) =>
+              prev.map((m) => (m.id === streamId ? { ...m, text: finalText } : m))
+            );
+          } else {
+            pushMessage({
+              id: streamId,
+              role: 'assistant',
+              text: finalText,
+              badge: streamRes.badge,
+              sourceMode: 'ai',
+              createdAtMs: Date.now(),
+            });
+          }
           return;
         }
 
-        if (brainRes.code === 'RATE_LIMIT' && brainRes.retryAfterMs) {
-          serverChatCooldownUntilRef.current = Date.now() + brainRes.retryAfterMs;
-        }
-
-        // Never hide Hebrew refusal or offline state
-        if (brainRes.code === 'HEBREW_BLOCKED' || brainRes.code === 'OFFLINE') {
+        if (streamRes.code === 'HEBREW_BLOCKED' || streamRes.code === 'OFFLINE') {
           pushMessage({
             id: nextMsgId('a'),
             role: 'assistant',
-            badge: brainRes.code === 'HEBREW_BLOCKED' ? 'Dil məhdudiyyəti' : 'Bağlantı xətası',
-            text: brainRes.message,
+            badge: streamRes.code === 'HEBREW_BLOCKED' ? 'Dil məhdudiyyəti' : 'Bağlantı xətası',
+            text: streamRes.message,
             sourceMode: 'error',
             createdAtMs: Date.now(),
           });
           return;
+        }
+
+        // Non-stream fallback attempt before local engine
+        if (streamRes.code !== 'RATE_LIMIT') {
+          const brainRes = await askUveysBrain({
+            message: text,
+            history: recentHistory,
+            preferredLang: memory.preferredLang || lang || 'az',
+            mode: aiMode,
+            image: imagePayload,
+            appContext: appContextPayload,
+          });
+          if (reqIdRef.current !== currentReqId) return;
+
+          if (brainRes.ok) {
+            setMemory((prev) => ({ ...prev, lastUserText: text }));
+            pushMessage({
+              id: nextMsgId('a'),
+              role: 'assistant',
+              text: brainRes.text,
+              badge: brainRes.badge,
+              sourceMode: 'ai',
+              createdAtMs: Date.now(),
+            });
+            return;
+          }
+
+          if (brainRes.code === 'RATE_LIMIT' && brainRes.retryAfterMs) {
+            serverChatCooldownUntilRef.current = Date.now() + brainRes.retryAfterMs;
+          }
+          if (brainRes.code === 'HEBREW_BLOCKED' || brainRes.code === 'OFFLINE') {
+            pushMessage({
+              id: nextMsgId('a'),
+              role: 'assistant',
+              badge: brainRes.code === 'HEBREW_BLOCKED' ? 'Dil məhdudiyyəti' : 'Bağlantı xətası',
+              text: brainRes.message,
+              sourceMode: 'error',
+              createdAtMs: Date.now(),
+            });
+            return;
+          }
+        } else if (streamRes.retryAfterMs) {
+          serverChatCooldownUntilRef.current = Date.now() + streamRes.retryAfterMs;
         }
       }
 
@@ -805,6 +986,47 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
     }
   };
 
+  const handleStopGeneration = () => {
+    streamAbortRef.current?.abort();
+    streamAbortRef.current = null;
+    setStreamingMsgId(null);
+    setThinking(false);
+    setLoadingMode('idle');
+  };
+
+  const handleRegenerateLast = () => {
+    if (thinking) return;
+    const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+    if (!lastUser) return;
+    const cleanText = lastUser.text.replace(/^📷\s*/, '').trim();
+    if (!cleanText) return;
+    void sendMessage(cleanText, { skipUserBubble: true });
+  };
+
+  const handleOpenPhotoEditor = (photo: { dataUrl: string; fileName: string }) => {
+    setShowPro(false);
+    setShowQuickDrawer(false);
+    setPendingPhoto(null);
+    pushMessage({
+      id: nextMsgId('u'),
+      role: 'user',
+      text: `Şəkil yükləndi: ${photo.fileName}`,
+      createdAtMs: Date.now(),
+    });
+    pushMessage({
+      id: nextMsgId('a'),
+      role: 'assistant',
+      badge: 'Foto Redaktor',
+      text: 'Şəklin hazırdır — filtr, işıq, kontrast, fırlatma və mətn əlavə edib PNG kimi yükləyə bilərsən.',
+      attachment: {
+        kind: 'photo_editor',
+        photoUrl: photo.dataUrl,
+        fileName: photo.fileName,
+      },
+      createdAtMs: Date.now(),
+    });
+  };
+
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -813,34 +1035,29 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
       onNotify?.('Zəhmət olmasa şəkil faylı seçin');
       return;
     }
-    if (file.size > 12 * 1024 * 1024) {
-      onNotify?.('Şəkil çox böyükdür (maks. 12 MB)');
+    if (file.size > 4.5 * 1024 * 1024) {
+      onNotify?.('Şəkil çox böyükdür (maks. 4.5 MB)');
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = typeof reader.result === 'string' ? reader.result : '';
       if (!dataUrl) return;
+      const commaIdx = dataUrl.indexOf(',');
+      const dataBase64 = commaIdx > -1 ? dataUrl.slice(commaIdx + 1) : '';
+      const allowedMime =
+        file.type === 'image/png' || file.type === 'image/webp' || file.type === 'image/gif'
+          ? file.type
+          : 'image/jpeg';
+      setPendingPhoto({
+        dataUrl,
+        mimeType: allowedMime,
+        dataBase64,
+        fileName: file.name,
+      });
       setShowPro(false);
       setShowQuickDrawer(false);
-      pushMessage({
-        id: nextMsgId('u'),
-        role: 'user',
-        text: `Şəkil yükləndi: ${file.name}`,
-        createdAtMs: Date.now(),
-      });
-      pushMessage({
-        id: nextMsgId('a'),
-        role: 'assistant',
-        badge: 'Foto Redaktor',
-        text: 'Şəklin hazırdır — filtr, işıq, kontrast, fırlatma və mətn əlavə edib PNG kimi yükləyə bilərsən.',
-        attachment: {
-          kind: 'photo_editor',
-          photoUrl: dataUrl,
-          fileName: file.name,
-        },
-        createdAtMs: Date.now(),
-      });
+      textareaRef.current?.focus();
     };
     reader.onerror = () => {
       onNotify?.('Şəkil oxunmadı — başqa fayl seçin');
@@ -1235,7 +1452,12 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                               <span>{msg.sourceMode === 'web' ? 'UveysAI' : msg.badge}</span>
                             </div>
                           )}
-                          <div>{isUser ? msg.text : renderRichText(msg.text)}</div>
+                          <div>
+                            {isUser ? msg.text : renderRichText(msg.text)}
+                            {!isUser && streamingMsgId === msg.id && (
+                              <span className="inline-block w-1.5 h-3.5 ml-0.5 bg-[#38bdf8] align-middle animate-pulse rounded-sm" />
+                            )}
+                          </div>
 
                           {/* Inline Generated Image */}
                           {msg.attachment?.kind === 'generated_image' && (
@@ -1522,6 +1744,17 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                                   )}
                                 </button>
                               )}
+                              {msg.id === messages[messages.length - 1]?.id && (
+                                <button
+                                  type="button"
+                                  onClick={handleRegenerateLast}
+                                  disabled={thinking}
+                                  className="inline-flex items-center gap-1 hover:text-white transition-colors cursor-pointer disabled:opacity-40"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>Yenidən</span>
+                                </button>
+                              )}
                             </>
                           )}
                         </div>
@@ -1555,7 +1788,7 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                   );
                 })}
 
-                {thinking && (
+                {thinking && !streamingMsgId && (
                   <div className="flex gap-2.5 justify-start">
                     <UveysAILogo size="sm" />
                     <div className="bg-[#131823] border border-white/[0.08] rounded-2xl rounded-bl-sm px-4 py-3 flex items-center gap-2">
@@ -1563,6 +1796,11 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                         <>
                           <Globe className="w-3.5 h-3.5 text-[#38bdf8] animate-spin" />
                           <span className="text-xs text-[#cbd5e1]">İnternetdə axtarılır...</span>
+                        </>
+                      ) : aiMode === 'deep' ? (
+                        <>
+                          <Brain className="w-3.5 h-3.5 text-[#38bdf8] animate-pulse" />
+                          <span className="text-xs text-[#cbd5e1]">Dərindən düşünülür...</span>
                         </>
                       ) : (
                         <>
@@ -1651,6 +1889,7 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
             {(
               [
                 { id: 'general', label: 'Ümumi', icon: Sparkles },
+                { id: 'deep', label: 'Dərin', icon: Brain },
                 { id: 'code', label: 'Kod', icon: Code2 },
                 { id: 'script', label: 'Ssenari', icon: MessageSquare },
                 { id: 'translate', label: 'Tərcümə', icon: Languages },
@@ -1683,6 +1922,42 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
               <span>Video yarat</span>
             </button>
           </div>
+
+          {/* Multimodal Image Preview Chip */}
+          {pendingPhoto && (
+            <div className="shrink-0 px-3 pt-1.5 bg-[#0a0e17]">
+              <div className="flex items-center gap-2.5 p-2 rounded-xl bg-[#131823] border border-[#38bdf8]/40">
+                <img
+                  src={pendingPhoto.dataUrl}
+                  alt={pendingPhoto.fileName}
+                  className="w-11 h-11 rounded-lg object-cover shrink-0 border border-white/10"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-white truncate">
+                    {pendingPhoto.fileName}
+                  </p>
+                  <p className="text-[10px] text-[#93c5fd]">
+                    Sual yaz və ya birbaşa göndər — AI şəkli oxuyub izah edəcək
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleOpenPhotoEditor(pendingPhoto)}
+                  className="h-7 px-2.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-[10px] font-semibold text-white cursor-pointer shrink-0"
+                >
+                  Redaktə et
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingPhoto(null)}
+                  aria-label="Şəkli çıxar"
+                  className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-rose-500/20 text-[#94a3b8] hover:text-rose-300 flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Pinned Unified Composer */}
           <form
@@ -1802,27 +2077,43 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                   }
                 }}
                 placeholder={
-                  aiMode === 'code'
-                    ? 'Hansı kodu yazaq və ya düzəldək?...'
-                    : aiMode === 'script'
-                      ? 'Video mövzusu və ya ssenari yaz...'
-                      : aiMode === 'translate'
-                        ? 'Tərcümə olunacaq mətni yaz...'
-                        : aiMode === 'study'
-                          ? 'Hansı mövzunu izah edim?...'
-                          : 'Sual ver, axtar, şəkil və ya video yarat...'
+                  pendingPhoto
+                    ? 'Bu şəkil haqqında nə soruşmaq istəyirsən?...'
+                    : aiMode === 'deep'
+                      ? 'Dərin analiz üçün sualını yaz...'
+                      : aiMode === 'code'
+                        ? 'Hansı kodu yazaq və ya düzəldək?...'
+                        : aiMode === 'script'
+                          ? 'Video mövzusu və ya ssenari yaz...'
+                          : aiMode === 'translate'
+                            ? 'Tərcümə olunacaq mətni yaz...'
+                            : aiMode === 'study'
+                              ? 'Hansı mövzunu izah edim?...'
+                              : 'Sual ver, şəkil göndər, axtar və ya video yarat...'
                 }
                 className="flex-1 bg-transparent text-[13.5px] text-white placeholder:text-[#6f7b91] outline-none resize-none max-h-[108px] py-2 leading-snug"
               />
 
-              <button
-                type="submit"
-                disabled={!input.trim() || thinking}
-                aria-label="Göndər"
-                className="w-9 h-9 rounded-xl qz-blue-btn text-white keep-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 transition-opacity"
-              >
-                <Send className="w-4 h-4" />
-              </button>
+              {thinking ? (
+                <button
+                  type="button"
+                  onClick={handleStopGeneration}
+                  aria-label="Dayandır"
+                  title="Cavabı dayandır"
+                  className="w-9 h-9 rounded-xl bg-rose-500 hover:bg-rose-400 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!input.trim() && !pendingPhoto}
+                  aria-label="Göndər"
+                  className="w-9 h-9 rounded-xl qz-blue-btn text-white keep-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 transition-opacity"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </form>
         </>

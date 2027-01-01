@@ -65,14 +65,123 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 // without explicit user approval.
 interface ModelCandidate {
   id: string;
-  thinkingLevel: 'minimal' | 'low';
+  thinkingLevel: 'minimal' | 'low' | 'medium' | 'high';
 }
 
 const FREE_MODEL_CHAIN: ModelCandidate[] = [
   { id: 'gemini-3.5-flash-lite', thinkingLevel: 'low' },
-  { id: 'gemini-helium', thinkingLevel: 'low' },
   { id: 'gemini-4-hydrogen', thinkingLevel: 'low' },
+  { id: 'gemini-helium', thinkingLevel: 'low' },
 ];
+
+function getAvailableModelsForMode(mode: UveysAiMode): ModelCandidate[] {
+  const avail = getAvailableModels();
+  if (mode === 'deep') {
+    const rank: Record<string, number> = {
+      'gemini-4-hydrogen': 0,
+      'gemini-helium': 1,
+      'gemini-3.5-flash-lite': 2,
+    };
+    return [...avail].sort((a, b) => (rank[a.id] ?? 9) - (rank[b.id] ?? 9));
+  }
+  return avail;
+}
+
+type UveysAiMode = 'general' | 'code' | 'script' | 'translate' | 'study' | 'deep';
+
+const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+
+interface ValidatedImagePart {
+  mimeType: string;
+  dataBase64: string;
+}
+
+function parseUveysMode(raw: unknown): UveysAiMode {
+  if (
+    raw === 'code' ||
+    raw === 'script' ||
+    raw === 'translate' ||
+    raw === 'study' ||
+    raw === 'deep'
+  ) {
+    return raw;
+  }
+  return 'general';
+}
+
+function parseImageAttachment(raw: unknown): ValidatedImagePart | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as { mimeType?: unknown; dataBase64?: unknown };
+  const mimeType = typeof obj.mimeType === 'string' ? obj.mimeType.trim().toLowerCase() : '';
+  const dataBase64 = typeof obj.dataBase64 === 'string' ? obj.dataBase64.trim() : '';
+  if (!ALLOWED_IMAGE_MIMES.has(mimeType) || !dataBase64) return null;
+  // Cap base64 size (~4.5 MB raw image max)
+  if (dataBase64.length > 6_000_000) return null;
+  if (!/^[A-Za-z0-9+/=]+$/.test(dataBase64.slice(0, 200))) return null;
+  return { mimeType, dataBase64 };
+}
+
+function buildModeConfig(mode: UveysAiMode): {
+  thinkingLevel: 'low' | 'medium';
+  maxOutputTokens: number;
+  modeDirective: string;
+} {
+  switch (mode) {
+    case 'deep':
+      return {
+        thinkingLevel: 'medium',
+        maxOutputTokens: 6144,
+        modeDirective:
+          'REJİM — DƏRİN ANALİZ: Məsələni bütün tərəfləri ilə dərindən düşün, fərqli baxış bucaqlarını müqayisə et, səbəb-nəticə əlaqələrini aydın göstər, strukturlu başlıqlar, cədvəl (lazım olanda) və praktik yekun tövsiyə ver.',
+      };
+    case 'code':
+      return {
+        thinkingLevel: 'medium',
+        maxOutputTokens: 6144,
+        modeDirective:
+          'REJİM — BAŞ PROQRAMÇI: Təmiz, müasir, təhlükəsiz və dərhal işləyən kod yaz. Kodu səliqəli kod bloklarında ver, xəta/səbəbləri dəqiq izah et və edge-case-ləri nəzərə al.',
+      };
+    case 'script':
+      return {
+        thinkingLevel: 'low',
+        maxOutputTokens: 4096,
+        modeDirective:
+          'REJİM — VİDEO SSENARİ & KREATİV: Güclü ilk 3 saniyəlik "hook", axıcı kadr-kadr ssenari, səsləndirmə mətni, viral başlıqlar və aktual hashtaglar hazırla.',
+      };
+    case 'translate':
+      return {
+        thinkingLevel: 'low',
+        maxOutputTokens: 4096,
+        modeDirective:
+          'REJİM — PEŞƏKAR TƏRCÜMƏÇİ: Mətnin mənasını, tonunu və mədəni nüanslarını tam qoruyaraq təbii, qrammatik qüsursuz tərcümə et. Lazım olanda alternativ ifadə təklif et.',
+      };
+    case 'study':
+      return {
+        thinkingLevel: 'low',
+        maxOutputTokens: 4096,
+        modeDirective:
+          'REJİM — ŞƏXSİ MÜƏLLİM: Mövzunu sıfırdan, sadə dildə, gündəlik həyat nümunələri və addım-addım mərhələlərlə izah et. Sonda öyrənəni yoxlamaq üçün qısa 1–2 sual ver.',
+      };
+    default:
+      return {
+        thinkingLevel: 'low',
+        maxOutputTokens: 4096,
+        modeDirective:
+          'REJİM — ÜMUMİ AĞILLI KÖMƏKÇİ: Səmimi, çox bilikli, dəqiq və yaradıcı ol; sualın mürəkkəbliyinə uyğun optimal uzunluqda cavab ver.',
+      };
+  }
+}
+
+function buildInteractionInput(
+  textPrompt: string,
+  image?: ValidatedImagePart | null
+): string | Array<{ type: 'text'; text: string } | { type: 'image'; mime_type: string; data: string }> {
+  if (!image) return textPrompt;
+  return [
+    { type: 'image', mime_type: image.mimeType, data: image.dataBase64 },
+    { type: 'text', text: textPrompt },
+  ];
+}
 
 // Independent per-model cooldowns so one model's 429/503 never blocks the others
 const modelCooldowns = new Map<string, number>();
@@ -334,7 +443,8 @@ async function generateWithFreeModelChain(
   ai: GoogleGenAI,
   params: {
     systemInstruction: string;
-    input: string;
+    input: ReturnType<typeof buildInteractionInput>;
+    thinkingLevel?: 'low' | 'medium';
     maxOutputTokens?: number;
     timeoutMs?: number;
   }
@@ -347,18 +457,19 @@ async function generateWithFreeModelChain(
   let lastErr: unknown = null;
   for (const candidate of candidates) {
     try {
+      const level = params.thinkingLevel || candidate.thinkingLevel;
       const interaction = await ai.interactions.create(
         {
           model: candidate.id,
           system_instruction: params.systemInstruction,
-          input: params.input,
+          input: params.input as never,
           generation_config: {
-            thinking_level: candidate.thinkingLevel,
-            max_output_tokens: params.maxOutputTokens ?? 2048,
+            thinking_level: level,
+            max_output_tokens: params.maxOutputTokens ?? 4096,
           },
           store: false,
         },
-        { maxRetries: 0, timeout: params.timeoutMs ?? 15_000 }
+        { maxRetries: 0, timeout: params.timeoutMs ?? 25_000 }
       );
       const rawText = (interaction.output_text || '').trim();
       if (!rawText) {
@@ -385,6 +496,59 @@ async function generateWithFreeModelChain(
     }
   }
   return { error: lastErr, allCoolingDown: getAvailableModels().length === 0 };
+}
+
+function buildUveysSystemInstruction(
+  mode: UveysAiMode,
+  appCtx: Record<string, unknown>,
+  hasImage: boolean
+): string {
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const ctxLine = [
+    typeof appCtx.userDisplayName === 'string' && appCtx.userDisplayName
+      ? `İstifadəçinin adı: ${appCtx.userDisplayName}`
+      : null,
+    typeof appCtx.videosCount === 'number' ? `Video sayı: ${appCtx.videosCount}` : null,
+    typeof appCtx.shortsCount === 'number' ? `Short sayı: ${appCtx.shortsCount}` : null,
+    typeof appCtx.storiesCount === 'number' ? `Hekayə sayı: ${appCtx.storiesCount}` : null,
+    typeof appCtx.issuesCount === 'number' ? `Texniki xəta sayı: ${appCtx.issuesCount}` : null,
+  ]
+    .filter(Boolean)
+    .join(' | ');
+
+  const { modeDirective } = buildModeConfig(mode);
+
+  return [
+    'Sən UveysAI-san — ismutfagat platformasının son dərəcə ağıllı, dəqiq, yaradıcı və səmimi süni intellekt köməkçisi.',
+    `Bugünkü tarix: ${todayStr}.`,
+    modeDirective,
+    hasImage
+      ? 'İstifadəçi sənə ŞƏKİL göndərib: Şəkildəki bütün yazıları, xəta mesajlarını, rəqəmləri, sxemləri və ya obyektləri diqqətlə oxu və konkret, praktik analiz/həll ver.'
+      : '',
+    'Şəxsi məlumatın (mütləq dəqiq əməl et):',
+    '- Qurulma / yaranma tarixin: **01.01.2027**. İstifadəçi "Sən nə vaxt quruldun?", "nə vaxt yaranmısan?", "when were you created?", "ne zaman kuruldun?", "когда ты был создан?" və ya oxşar sual verərsə, həmişə aydın və qısa şəkildə **01.01.2027** cavabını ver.',
+    '- Yaradıcın: **Uveys Suleymanov** (`@uveys`).',
+    'Güncəl 2025–2026 təsdiqlənmiş bilik xülasəsi (2025 və 2026 artıq keçmiş/cari tarixlərdir — heç vaxt "bilik bazam 2024/2025-də bitir" demə!):',
+    '- Dünya liderləri: Azərbaycan — İlham Əliyev; Türkiyə — Rəcəb Tayyib Ərdoğan; ABŞ — Donald Tramp; Almaniya — Fridrix Mers; Böyük Britaniya — Endi Bernhem; İran — Məsud Pezeşkian; Fransa — Emmanuel Makron; Rusiya — Vladimir Putin; Ukrayna — Volodimir Zelenski; Çin — Si Cinpin.',
+    '- Azərbaycan–Ermənistan sülh prosesi: 8 avqust 2025-də Vaşinqtonda ABŞ vasitəçiliyi ilə 17 maddəlik sülh sazişi paraflandı və TRIPP nəqliyyat dəhlizi razılaşdırıldı.',
+    '- İqlim sammitləri: COP29 (2024, Bakı) · COP30 (2025, Belém) · COP31 (noyabr 2026, Antalya).',
+    '- İdman: DÇ-2026 çempionu İspaniya (final: İspaniya 1–0 Argentina, Ferran Torres 106\'). UEFA ÇL: 2024/25 PSG, 2025/26 PSG. Qızıl Top: 2025 Usman Dembele, 2026 Harri Keyn. Bakı F1: 2025 Maks Ferstappen, 2026 Corc Rassell.',
+    '- Texnologiya: iPhone 17 (2025), Samsung Galaxy S26 Ultra (2026), iPhone 18 Pro (2026), GTA VI (noyabr 2026).',
+    '- Azərbaycan: rəsmi USD/AZN məzənnəsi 1 USD = 1.7000 AZN.',
+    'Üslub və keyfiyyət qaydaları:',
+    '1. İstifadəçi hansı dildə yazsa (əsasən Azərbaycan dili), həmin dildə təbii, canlı, axıcı və qrammatik qüsursuz yaz.',
+    '2. QƏTİ QADAĞA: İsrail dilində (ivrit / hebrew / עברית) HEÇ VAXT yazma, cavab vermə və tərcümə etmə. İstənilsə nəzakətlə bu dilin dəstəklənmədiyini bildir.',
+    '3. Özün haqqında yalnız "UveysAI" olaraq danış. Heç vaxt daxili platforma, model və ya provayder adlarını çəkmə.',
+    '4. Əvvəlcə birbaşa və aydın cavabı ver; sonra başlıqlar, qısa bəndlər, nömrəli addımlar, Markdown cədvəlləri (müqayisələrdə) və ya təmiz kod blokları ilə dərinləşdir.',
+    '5. Səhvsiz riyaziyyat, kod və məntiq: Hesablamaları addım-addım yoxla; kodlarda işlək nümunə və qısa izah ver.',
+    '6. Dürüstlük: Əmin olmadığın faktı UYDURMA — dəqiq bilmirsənsə açıq bildir.',
+    '7. Kontekst: Əvvəlki söhbəti nəzərə al, amma mövzu dəyişəndə köhnə mövzunu təkrarlama.',
+    '8. Heç vaxt [1], [2] kimi sitat nömrələri və ya xam linklər yazma. Kimyəvi formullarda LaTeX ($...$) yox, adi Unicode (H₂O, CO₂) işlət.',
+    '9. Praktik suallarda (plan, yazı, biznes ideya, xəta düzəlişi, öyrənmə) dərhal tətbiq oluna bilən konkret addımlar ver.',
+    ctxLine ? `Hazırkı tətbiq vəziyyəti (yalnız lazım olanda istifadə et): ${ctxLine}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 // ============================================================
@@ -1104,6 +1268,10 @@ async function startServer() {
     handleMediaStream(req, res);
   });
 
+  // Larger JSON body limit strictly for UveysAI chat routes so multimodal photo uploads work
+  app.use('/api/uveys/chat', express.json({ limit: '6mb' }));
+  app.use('/api/uveys/chat-stream', express.json({ limit: '6mb' }));
+
   app.use(express.json({ limit: '200kb' }));
 
   // Standard public uptime health check for Cloud Run / Render / Railway (exposes ZERO secrets)
@@ -1128,7 +1296,7 @@ async function startServer() {
   });
 
   // ==========================================================
-  // Stage 1: UveysAI Brain (context-aware multi-turn AI chat)
+  // Stage 1: UveysAI Brain (context-aware, multimodal, mode-routed)
   // ==========================================================
   app.post('/api/uveys/chat', async (req: Request, res: Response) => {
     if (!checkRateLimit(req, 30, 60_000)) {
@@ -1143,12 +1311,14 @@ async function startServer() {
     const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
     const preferredLang =
       typeof req.body?.preferredLang === 'string' ? req.body.preferredLang.trim() : 'az';
+    const mode = parseUveysMode(req.body?.mode);
+    const image = parseImageAttachment(req.body?.image);
 
-    if (!message || message.length > 4000) {
+    if ((!message && !image) || message.length > 6000) {
       res.status(400).json({
         ok: false,
         code: 'INVALID_INPUT',
-        message: 'Mesaj boş olmamalı və 4000 simvoldan uzun olmamalıdır.',
+        message: 'Mesaj boş olmamalı və 6000 simvoldan uzun olmamalıdır.',
       });
       return;
     }
@@ -1173,7 +1343,6 @@ async function startServer() {
       return;
     }
 
-    // Short-circuit immediately only when ALL free-tier models are in cooldown
     if (getAvailableModels().length === 0) {
       res.status(429).json({
         ok: false,
@@ -1190,52 +1359,17 @@ async function startServer() {
         ? (req.body.appContext as Record<string, unknown>)
         : {};
 
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const ctxLine = [
-      typeof appCtx.userDisplayName === 'string' && appCtx.userDisplayName
-        ? `İstifadəçinin adı: ${appCtx.userDisplayName}`
-        : null,
-      typeof appCtx.videosCount === 'number' ? `Video sayı: ${appCtx.videosCount}` : null,
-      typeof appCtx.shortsCount === 'number' ? `Short sayı: ${appCtx.shortsCount}` : null,
-      typeof appCtx.storiesCount === 'number' ? `Hekayə sayı: ${appCtx.storiesCount}` : null,
-      typeof appCtx.issuesCount === 'number' ? `Texniki xəta sayı: ${appCtx.issuesCount}` : null,
-    ]
-      .filter(Boolean)
-      .join(' | ');
-
-    const systemInstruction = [
-      'Sən UveysAI-san — ismutfagat platformasının çox ağıllı, dəqiq, səmimi və təbii danışan süni intellekt köməkçisi.',
-      `Bugünkü tarix: ${todayStr} (Dekabr 2026).`,
-      'Şəxsi məlumatın (mütləq dəqiq əməl et):',
-      '- Qurulma / yaranma tarixin: **01.01.2027**. İstifadəçi "Sən nə vaxt quruldun?", "nə vaxt yaranmısan?", "when were you created?", "ne zaman kuruldun?", "когда ты был создан?" və ya oxşar sual verərsə, həmişə aydın və qısa şəkildə **01.01.2027** cavabını ver.',
-      '- Yaradıcın: **Uveys Suleymanov** (`@uveys`).',
-      'Güncəl 2025–2026 təsdiqlənmiş bilik xülasəsi (2025 və 2026 artıq keçmiş/cari tarixlərdir — heç vaxt "bilik bazam 2024/2025-də bitir" demə!):',
-      '- Dünya liderləri (Dekabr 2026): Azərbaycan — İlham Əliyev; Türkiyə — Rəcəb Tayyib Ərdoğan; ABŞ — Donald Tramp (yanvar 2025-dən); Almaniya — Fridrix Mers (kansler, may 2025-dən); Böyük Britaniya — Endi Bernhem (baş nazir, iyul 2026-dan); İran — Məsud Pezeşkian; Fransa — Emmanuel Makron; Rusiya — Vladimir Putin; Ukrayna — Volodimir Zelenski; Çin — Si Cinpin.',
-      '- Azərbaycan–Ermənistan sülh prosesi: 8 avqust 2025-də Vaşinqtonda ABŞ vasitəçiliyi ilə 17 maddəlik sülh sazişi paraflandı və TRIPP nəqliyyat dəhlizi razılaşdırıldı.',
-      '- İqlim sammitləri: COP29 (2024, Bakı) · COP30 (2025, Belém, Braziliya) · COP31 (9–20 noyabr 2026, Antalya, Türkiyə).',
-      '- İdman (2025–2026): DÇ-2026 çempionu İspaniya (final: İspaniya 1–0 Argentina, əlavə vaxt, Ferran Torres 106\'). UEFA Çempionlar Liqası: 2024/25 PSG (İnter 5–0), 2025/26 PSG (Arsenal 1–1, pen. 4–3). Qızıl Top: 2025 Usman Dembele, 2026 Harri Keyn. Milan–Kortina 2026 Qış Olimpiadası 1-ci yer: Norveç (18 qızıl, 41 medal rekord). Bakı F1: 2025 Maks Ferstappen, 2026 Corc Rassell.',
-      '- Texnologiya və oyunlar (2025–2026): iPhone 17 seriyası (sentyabr 2025), Samsung Galaxy S26 Ultra (mart 2026), iPhone 18 Pro / Pro Max (sentyabr 2026), GTA VI (19 noyabr 2026-da PS5 və Xbox Series X/S üçün çıxdı).',
-      '- Azərbaycan (Dekabr 2026): rəsmi USD/AZN məzənnəsi 1 USD = 1.7000 AZN; əhali ~10.28–10.5 milyon.',
-      'Üslub və keyfiyyət qaydaları:',
-      '1. İstifadəçi hansı dildə yazsa (əsasən Azərbaycan dili), həmin dildə təbii, canlı, axıcı və qrammatik qüsursuz yaz — sanki çox bilikli insanla danışırsan.',
-      '2. QƏTİ QADAĞA: İsrail dilində (ivrit / hebrew / עברית) HEÇ VAXT yazma, cavab vermə və tərcümə etmə. İstənilsə nəzakətlə bu dilin dəstəklənmədiyini bildir.',
-      '3. Özün haqqında yalnız "UveysAI" olaraq danış. Heç vaxt daxili platforma, model və ya provayder adlarını çəkmə.',
-      '4. Cavabın quruluşu: Əvvəlcə birbaşa və aydın cavabı ver; mürəkkəb mövzularda qısa bəndlər, nümunələr və addım-addım izahlarla dərinləşdir. Robot kimi şablon girişlərdən və artıq təkrarlardan qaç.',
-      '5. Səhvsiz riyaziyyat, kod və məntiq: Hesablamaları addım-addım yoxla; kod nümunələrində təmiz, işlək kod və qısa izah ver. Klassik məntiqi tələlərdə diqqətli ol.',
-      '6. Dürüstlük: Əmin olmadığın faktı UYDURMA — əgər dəqiq bilmirsənsə bunu açıq və sadə şəkildə bildir.',
-      '7. Kontekst: Əvvəlki söhbəti nəzərə al, amma mövzu dəyişəndə köhnə mövzunu təkrarlama.',
-      '8. Heç vaxt [1], [2] kimi sitat nömrələri, sayt siyahıları və ya xam linklər yazma — biliyi öz sözlərinlə, səliqəli Markdown (**qalın**, siyahı, `kod`) ilə izah et. Kimyəvi formullarda LaTeX ($...$) yox, adi Unicode (H₂O, CO₂) işlət.',
-      '9. Yaradıcı və praktik suallarda (plan, yazı, biznes ideya, öyrənmə) dərhal tətbiq oluna bilən konkret addımlar ver.',
-      ctxLine ? `Hazırkı tətbiq vəziyyəti (yalnız lazım olanda istifadə et): ${ctxLine}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
+    const effectivePrompt = message || 'Bu şəkildə nə var? Ətraflı təhlil et və kömək ol.';
+    const systemInstruction = buildUveysSystemInstruction(mode, appCtx, Boolean(image));
+    const { thinkingLevel, maxOutputTokens } = buildModeConfig(mode);
+    const formattedPrompt = formatConversationPrompt(history, effectivePrompt);
 
     const result = await generateWithFreeModelChain(ai, {
       systemInstruction,
-      input: formatConversationPrompt(history, message),
-      maxOutputTokens: 2048,
-      timeoutMs: 10_500,
+      input: buildInteractionInput(formattedPrompt, image),
+      thinkingLevel,
+      maxOutputTokens,
+      timeoutMs: mode === 'deep' || mode === 'code' ? 28_000 : 18_000,
     });
 
     if ('error' in result) {
@@ -1277,6 +1411,184 @@ async function startServer() {
       badge: 'UveysAI',
       respondedAtMs: Date.now(),
     });
+  });
+
+  // ==========================================================
+  // Stage 1b: UveysAI Real-Time Streaming (SSE) + Multimodal
+  // ==========================================================
+  app.post('/api/uveys/chat-stream', async (req: Request, res: Response) => {
+    if (!checkRateLimit(req, 30, 60_000)) {
+      res.status(429).json({
+        ok: false,
+        code: 'RATE_LIMIT',
+        message: 'Çox tez-tez sorğu göndərirsiniz. Zəhmət olmasa bir neçə saniyə gözləyin.',
+      });
+      return;
+    }
+
+    const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    const preferredLang =
+      typeof req.body?.preferredLang === 'string' ? req.body.preferredLang.trim() : 'az';
+    const mode = parseUveysMode(req.body?.mode);
+    const image = parseImageAttachment(req.body?.image);
+
+    if ((!message && !image) || message.length > 6000) {
+      res.status(400).json({
+        ok: false,
+        code: 'INVALID_INPUT',
+        message: 'Mesaj boş olmamalı və 6000 simvoldan uzun olmamalıdır.',
+      });
+      return;
+    }
+
+    if (isHebrewBlocked(message) || /^(he|iw|heb)/i.test(preferredLang)) {
+      res.status(400).json({
+        ok: false,
+        code: 'HEBREW_BLOCKED',
+        message: HEBREW_REFUSAL_MSG,
+      });
+      return;
+    }
+
+    const ai = getAiClient();
+    if (!ai) {
+      res.status(503).json({
+        ok: false,
+        code: 'NOT_CONFIGURED',
+        message: 'Server AI xidməti hazırda konfiqurasiya edilməyib.',
+      });
+      return;
+    }
+
+    const candidates = getAvailableModelsForMode(mode);
+    if (candidates.length === 0) {
+      res.status(429).json({
+        ok: false,
+        code: 'RATE_LIMIT',
+        retryAfterMs: getEarliestRetryAfterMs(),
+        message: 'Günlük AI limiti müvəqqəti dolub — yerli UveysAI cavab verir.',
+      });
+      return;
+    }
+
+    const history = sanitizeHistory(req.body?.history);
+    const appCtx =
+      req.body?.appContext && typeof req.body.appContext === 'object'
+        ? (req.body.appContext as Record<string, unknown>)
+        : {};
+    const effectivePrompt = message || 'Bu şəkildə nə var? Ətraflı təhlil et və kömək ol.';
+    const systemInstruction = buildUveysSystemInstruction(mode, appCtx, Boolean(image));
+    const { thinkingLevel, maxOutputTokens } = buildModeConfig(mode);
+    const inputPayload = buildInteractionInput(
+      formatConversationPrompt(history, effectivePrompt),
+      image
+    );
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    res.write(': connected\n\n');
+
+    const writeEvent = (obj: Record<string, unknown>) => {
+      if (!res.writableEnded) {
+        res.write(`data: ${JSON.stringify(obj)}\n\n`);
+      }
+    };
+
+    let clientClosed = false;
+    res.on('close', () => {
+      if (!res.writableEnded) clientClosed = true;
+    });
+
+    let streamedAny = false;
+    let accumulated = '';
+    let lastErr: unknown = null;
+
+    for (const candidate of candidates) {
+      if (clientClosed) break;
+      try {
+        const stream = await ai.interactions.create(
+          {
+            model: candidate.id,
+            system_instruction: systemInstruction,
+            input: inputPayload as never,
+            generation_config: {
+              thinking_level: thinkingLevel,
+              max_output_tokens: maxOutputTokens,
+            },
+            stream: true,
+            store: false,
+          },
+          { maxRetries: 0, timeout: mode === 'deep' ? 55_000 : 25_000 }
+        );
+
+        let truncated = false;
+        for await (const event of stream as AsyncIterable<{
+          event_type?: string;
+          delta?: { type?: string; text?: string };
+          interaction?: { status?: string };
+        }>) {
+          if (clientClosed) break;
+          if (event.event_type === 'step.delta' && event.delta?.type === 'text' && event.delta.text) {
+            const chunk = fixStrayCyrillicHomoglyphs(event.delta.text);
+            accumulated += chunk;
+            if (isHebrewBlocked(accumulated.slice(-300))) {
+              writeEvent({ type: 'error', code: 'HEBREW_BLOCKED', message: HEBREW_REFUSAL_MSG });
+              res.end();
+              return;
+            }
+            streamedAny = true;
+            writeEvent({ type: 'delta', text: chunk });
+          } else if (event.event_type === 'interaction.complete') {
+            if (event.interaction?.status === 'incomplete') truncated = true;
+          }
+        }
+
+        if (streamedAny) {
+          writeEvent({
+            type: 'done',
+            truncated,
+            badge: 'UveysAI',
+            respondedAtMs: Date.now(),
+          });
+          res.end();
+          return;
+        }
+      } catch (err) {
+        lastErr = err;
+        const st =
+          (err as { status?: number; statusCode?: number })?.status ??
+          (err as { statusCode?: number })?.statusCode;
+        const rawMsg = String((err as { message?: string })?.message || err);
+        if (st === 429 || st === 503 || /quota|rate limit|high demand|overloaded/i.test(rawMsg)) {
+          setModelCooldown(candidate.id, rawMsg);
+          if (!streamedAny) continue;
+        }
+        if (streamedAny) {
+          writeEvent({ type: 'done', truncated: true, badge: 'UveysAI', respondedAtMs: Date.now() });
+          res.end();
+          return;
+        }
+        if (st === 401 || st === 403) break;
+      }
+    }
+
+    if (!clientClosed) {
+      if (getAvailableModels().length === 0) {
+        writeEvent({
+          type: 'error',
+          code: 'RATE_LIMIT',
+          retryAfterMs: getEarliestRetryAfterMs(),
+          message: 'Günlük AI limiti müvəqqəti dolub.',
+        });
+      } else {
+        const mapped = mapApiError(lastErr || new Error('Empty stream'));
+        writeEvent({ type: 'error', code: mapped.code, message: mapped.message });
+      }
+      res.end();
+    }
   });
 
   // ==========================================================

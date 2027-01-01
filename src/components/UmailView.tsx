@@ -309,6 +309,12 @@ export const UmailView: React.FC<UmailViewProps> = ({
         )}
       </div>
 
+      {mailbox?.storageMode === 'local' && (
+        <div className="rounded-xl bg-sky-500/10 border border-sky-500/25 px-3 py-2 text-[11px] text-sky-200 leading-relaxed">
+          Umail bu cihazda aktivdir. Başqa cihazlardan və istifadəçilərdən məktub sinxronizasiyası üçün tam server versiyası tələb olunur.
+        </div>
+      )}
+
       {error && (
         <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-200">
           {error}
