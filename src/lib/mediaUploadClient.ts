@@ -1,4 +1,4 @@
-import { auth } from './firebase';
+import { getBearerToken, isLocalSessionToken } from './accountRecoveryClient';
 
 export const MAX_SERVER_VIDEO_BYTES = 150 * 1024 * 1024; // 150 MB
 const CHUNK_SIZE = 4 * 1024 * 1024; // 4 MB per chunk (well below Cloud Run 32 MiB limit)
@@ -13,6 +13,7 @@ export interface UploadVideoResult {
 
 export interface UploadVideoError {
   ok: false;
+  unavailable?: boolean;
   message: string;
 }
 
@@ -27,13 +28,20 @@ interface ServerUploadResponse {
 }
 
 async function getToken(forceRefresh = false): Promise<string | null> {
-  const user = auth.currentUser;
-  if (!user) return null;
-  try {
-    return await user.getIdToken(forceRefresh);
-  } catch {
-    return null;
+  return getBearerToken(forceRefresh);
+}
+
+function isUnavailableEndpoint(status: number, contentType: string, allow404 = true): boolean {
+  if (status === 405 || status === 502 || status === 503 || status === 504) {
+    return true;
   }
+  if (allow404 && status === 404) {
+    return true;
+  }
+  if (status > 0 && !contentType.toLowerCase().includes('application/json')) {
+    return true;
+  }
+  return false;
 }
 
 function statusFallbackMessage(status: number): string {
@@ -72,7 +80,13 @@ function sendBinaryWithProgress(opts: {
   contentType: string;
   body: Blob;
   onProgress?: (loaded: number, total: number) => void;
-}): Promise<{ status: number; data: ServerUploadResponse | null; networkError?: boolean; timedOut?: boolean }> {
+}): Promise<{
+  status: number;
+  responseContentType: string;
+  data: ServerUploadResponse | null;
+  networkError?: boolean;
+  timedOut?: boolean;
+}> {
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
     xhr.open(opts.method, opts.url, true);
@@ -87,13 +101,17 @@ function sendBinaryWithProgress(opts: {
     };
 
     xhr.onload = () => {
-      resolve({ status: xhr.status, data: parseJsonSafe(xhr.responseText || '') });
+      resolve({
+        status: xhr.status,
+        responseContentType: xhr.getResponseHeader('content-type') || '',
+        data: parseJsonSafe(xhr.responseText || ''),
+      });
     };
     xhr.onerror = () => {
-      resolve({ status: 0, data: null, networkError: true });
+      resolve({ status: 0, responseContentType: '', data: null, networkError: true });
     };
     xhr.ontimeout = () => {
-      resolve({ status: 0, data: null, timedOut: true });
+      resolve({ status: 0, responseContentType: '', data: null, timedOut: true });
     };
 
     xhr.send(opts.body);
@@ -104,7 +122,13 @@ async function postJsonAuth(
   url: string,
   payload: Record<string, unknown>,
   tokenRef: { value: string }
-): Promise<{ status: number; data: ServerUploadResponse | null; errorMsg?: string }> {
+): Promise<{
+  status: number;
+  responseContentType: string;
+  data: ServerUploadResponse | null;
+  unavailable?: boolean;
+  errorMsg?: string;
+}> {
   const send = (bearer: string) =>
     fetch(url, {
       method: 'POST',
@@ -119,21 +143,26 @@ async function postJsonAuth(
     let resp = await send(tokenRef.value);
     if (resp.status === 401) {
       const fresh = await getToken(true);
-      if (fresh) {
+      if (fresh && fresh !== tokenRef.value) {
         tokenRef.value = fresh;
         resp = await send(fresh);
       }
     }
-    const data = (await resp.json().catch(() => null)) as ServerUploadResponse | null;
-    return { status: resp.status, data };
+    const responseContentType = resp.headers.get('content-type') || '';
+    const data = responseContentType.toLowerCase().includes('application/json')
+      ? ((await resp.json().catch(() => null)) as ServerUploadResponse | null)
+      : null;
+    return { status: resp.status, responseContentType, data };
   } catch {
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
     return {
       status: 0,
+      responseContentType: '',
       data: null,
-      errorMsg:
-        typeof navigator !== 'undefined' && navigator.onLine === false
-          ? 'İnternet bağlantısı yoxdur. Bağlantını yoxlayıb yenidən cəhd edin.'
-          : 'Şəbəkə xətası baş verdi. Serverə qoşulmaq mümkün olmadı.',
+      unavailable: !offline,
+      errorMsg: offline
+        ? 'İnternet bağlantısı yoxdur. Bağlantını yoxlayıb yenidən cəhd edin.'
+        : 'Şəbəkə xətası baş verdi. Serverə qoşulmaq mümkün olmadı.',
     };
   }
 }
@@ -142,6 +171,8 @@ async function postJsonAuth(
  * Uploads a validated video file to the server with real 0–100% progress.
  * Files <= 4 MB use single-shot upload; larger files (up to 150 MB) use
  * sequential 4 MB chunked uploads so they reliably bypass Cloud Run's 32 MiB request cap.
+ * Returns `unavailable: true` when running on a static host or local-only session
+ * so the caller can persist the video in IndexedDB without blocking the user.
  */
 export async function uploadVideoToServer(
   file: Blob,
@@ -161,6 +192,9 @@ export async function uploadVideoToServer(
   const initialToken = await getToken(false);
   if (!initialToken) {
     return { ok: false, message: 'Video yükləmək üçün əvvəlcə hesaba daxil olun.' };
+  }
+  if (isLocalSessionToken(initialToken)) {
+    return { ok: false, unavailable: true, message: 'Lokal rejim aktivdir.' };
   }
 
   const tokenRef = { value: initialToken };
@@ -186,7 +220,7 @@ export async function uploadVideoToServer(
     });
     if (resp.status === 401) {
       const fresh = await getToken(true);
-      if (fresh) {
+      if (fresh && fresh !== tokenRef.value) {
         tokenRef.value = fresh;
         resp = await sendBinaryWithProgress({
           method: 'POST',
@@ -204,12 +238,20 @@ export async function uploadVideoToServer(
       return { ok: false, message: 'Yükləmə vaxtı bitdi. İnternet sürətinizi yoxlayıb yenidən cəhd edin.' };
     }
     if (resp.networkError) {
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
       return {
         ok: false,
-        message:
-          typeof navigator !== 'undefined' && navigator.onLine === false
-            ? 'İnternet bağlantısı kəsildi. Yenidən qoşulub cəhd edin.'
-            : 'Şəbəkə xətası: video serverə yüklənə bilmədi.',
+        unavailable: !offline,
+        message: offline
+          ? 'İnternet bağlantısı kəsildi. Yenidən qoşulub cəhd edin.'
+          : 'Şəbəkə xətası: video serverə yüklənə bilmədi.',
+      };
+    }
+    if (isUnavailableEndpoint(resp.status, resp.responseContentType, true)) {
+      return {
+        ok: false,
+        unavailable: true,
+        message: 'Server yükləmə xidməti əlçatan deyil.',
       };
     }
     if (resp.status < 200 || resp.status >= 300 || !resp.data?.ok || !resp.data.url) {
@@ -235,7 +277,14 @@ export async function uploadVideoToServer(
     tokenRef
   );
   if (initRes.errorMsg) {
-    return { ok: false, message: initRes.errorMsg };
+    return { ok: false, unavailable: initRes.unavailable, message: initRes.errorMsg };
+  }
+  if (isUnavailableEndpoint(initRes.status, initRes.responseContentType, true)) {
+    return {
+      ok: false,
+      unavailable: true,
+      message: 'Server yükləmə xidməti əlçatan deyil.',
+    };
   }
   if (initRes.status < 200 || initRes.status >= 300 || !initRes.data?.ok || !initRes.data.uploadId) {
     return {
@@ -291,12 +340,20 @@ export async function uploadVideoToServer(
       };
     }
     if (resp.networkError) {
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
       return {
         ok: false,
-        message:
-          typeof navigator !== 'undefined' && navigator.onLine === false
-            ? 'İnternet bağlantısı kəsildi. Bağlantını bərpa edib yenidən cəhd edin.'
-            : 'Şəbəkə xətası: video yüklənməsi yarımçıq qaldı.',
+        unavailable: !offline,
+        message: offline
+          ? 'İnternet bağlantısı kəsildi. Bağlantını bərpa edib yenidən cəhd edin.'
+          : 'Şəbəkə xətası: video yüklənməsi yarımçıq qaldı.',
+      };
+    }
+    if (isUnavailableEndpoint(resp.status, resp.responseContentType, false)) {
+      return {
+        ok: false,
+        unavailable: true,
+        message: 'Server yükləmə xidməti əlçatan deyil.',
       };
     }
     if (resp.status < 200 || resp.status >= 300 || !resp.data?.ok) {
@@ -313,7 +370,14 @@ export async function uploadVideoToServer(
   report(97);
   const completeRes = await postJsonAuth('/api/media/upload/complete', { uploadId }, tokenRef);
   if (completeRes.errorMsg) {
-    return { ok: false, message: completeRes.errorMsg };
+    return { ok: false, unavailable: completeRes.unavailable, message: completeRes.errorMsg };
+  }
+  if (isUnavailableEndpoint(completeRes.status, completeRes.responseContentType, false)) {
+    return {
+      ok: false,
+      unavailable: true,
+      message: 'Server yükləmə xidməti əlçatan deyil.',
+    };
   }
   if (
     completeRes.status < 200 ||

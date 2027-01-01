@@ -145,6 +145,7 @@ const LANG_KEY = 'qaimzeki_lang';
 const THEME_KEY = 'qaimzeki_theme';
 const VIDEOS_RESET_CUTOFF_MS = Date.parse('2026-12-30T19:17:00.000Z');
 const VIDEOS_CLEARED_FLAG_KEY = 'ismutfagat_videos_cleared_v1';
+const LOCAL_VIDEOS_KEY = 'ismutfagat_local_videos_v1';
 const LEGACY_CLEARED_VIDEO_IDS = new Set([
   'vid_mxywvsbe_9l0d4hy4',
   'vid_my5nmyh5_ikaahxhx',
@@ -158,6 +159,37 @@ function isLegacyClearedVideo(video: { id: string; createdAt?: VideoItem['create
   if (LEGACY_CLEARED_VIDEO_IDS.has(video.id)) return true;
   const createdMs = toMillis(video.createdAt);
   return createdMs > 0 && createdMs < VIDEOS_RESET_CUTOFF_MS;
+}
+
+function loadLocalVideos(): VideoItem[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_VIDEOS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is VideoItem =>
+        Boolean(item && typeof item === 'object' && typeof (item as VideoItem).id === 'string')
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalVideos(items: VideoItem[]): void {
+  try {
+    localStorage.setItem(LOCAL_VIDEOS_KEY, JSON.stringify(items.slice(0, 60)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function mergeVideosWithLocal(remoteVideos: VideoItem[]): VideoItem[] {
+  const local = loadLocalVideos();
+  if (local.length === 0) return remoteVideos;
+  const remoteIds = new Set(remoteVideos.map((v) => v.id));
+  const onlyLocal = local.filter((v) => !remoteIds.has(v.id));
+  return [...onlyLocal, ...remoteVideos];
 }
 
 function loadInitialLang(): AppLang {
@@ -211,7 +243,7 @@ function QaimZekiApp() {
   // Live Firestore collections (merged with curated showcase catalog)
   const [dbProfiles, setDbProfiles] = useState<PublicProfile[]>([]);
   const [dbChannels, setDbChannels] = useState<ChannelItem[]>([]);
-  const [dbVideos, setDbVideos] = useState<VideoItem[]>([]);
+  const [dbVideos, setDbVideos] = useState<VideoItem[]>(() => loadLocalVideos());
   const [dbStories, setDbStories] = useState<StoryItem[]>([]);
 
   // Viral social hub state (challenges, polls, communities, extended videoMeta, custom profile settings)
@@ -382,9 +414,11 @@ function QaimZekiApp() {
       setDbProfiles(profSnap.docs.map((d) => ({ ...(d.data() as PublicProfile), uid: d.id })));
       setDbChannels(chSnap.docs.map((d) => ({ ...(d.data() as ChannelItem), id: d.id })));
       setDbVideos(
-        vidSnap.docs
-          .map((d) => ({ ...(d.data() as VideoItem), id: d.id }))
-          .filter((v) => !isLegacyClearedVideo(v))
+        mergeVideosWithLocal(
+          vidSnap.docs
+            .map((d) => ({ ...(d.data() as VideoItem), id: d.id }))
+            .filter((v) => !isLegacyClearedVideo(v))
+        )
       );
       setDbStories(storySnap.docs.map((d) => ({ ...(d.data() as StoryItem), id: d.id })));
       setChallenges(chList);
@@ -1483,21 +1517,33 @@ function QaimZekiApp() {
       const vid = makeDocId('vid');
       let effectiveMediaUrl = data.mediaUrl;
       let effectiveStorageMode: 'url' | 'inline' | 'local' = data.storageMode;
+      let saveLocallyOnly = !auth.currentUser;
+      let savedLocalBlob = false;
       try {
         if (data.localBlob) {
-          // Upload video to server so EVERYONE globally can watch and stream it
+          // Upload video to server so EVERYONE globally can watch and stream it when backend is available
           const uploaded = await uploadVideoToServer(
             data.localBlob,
             data.localBlob.type,
             data.onProgress
           );
-          if (!uploaded.ok) {
+          if (uploaded.ok) {
+            // Cache a local copy in IndexedDB only after upload succeeds
+            await saveLocalMediaBlob(vid, data.localBlob);
+            savedLocalBlob = true;
+            effectiveMediaUrl = uploaded.url;
+            effectiveStorageMode = 'url';
+          } else if (uploaded.unavailable) {
+            // Static host or local-only Umail session: save video directly in device IndexedDB
+            await saveLocalMediaBlob(vid, data.localBlob);
+            savedLocalBlob = true;
+            data.onProgress?.(100);
+            effectiveMediaUrl = '';
+            effectiveStorageMode = 'local';
+            saveLocallyOnly = true;
+          } else {
             throw new Error(uploaded.message);
           }
-          // Cache a local copy in IndexedDB only after upload succeeds so failed uploads don't leave orphaned blobs
-          await saveLocalMediaBlob(vid, data.localBlob);
-          effectiveMediaUrl = uploaded.url;
-          effectiveStorageMode = 'url';
         }
 
         // Guard against showcase/missing channelId by ensuring a real user channel doc exists
@@ -1508,30 +1554,9 @@ function QaimZekiApp() {
           existingDbChannel?.id || `ch_${currentProfile.uid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 16)}`;
         const targetChannelName = existingDbChannel?.name || currentProfile.displayName;
 
-        if (!existingDbChannel) {
-          await setDoc(doc(db, 'channels', targetChannelId), {
-            ownerId: currentProfile.uid,
-            ownerName: currentProfile.displayName,
-            ownerAvatarUrl: currentProfile.avatarUrl,
-            name: targetChannelName,
-            handle: currentProfile.handle,
-            description: currentProfile.bio || '',
-            bannerUrl: '',
-            avatarUrl: currentProfile.avatarUrl,
-            subscribersCount: 0,
-            videosCount: 0,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-
-        const batch = writeBatch(db);
-        batch.update(doc(db, 'channels', targetChannelId), {
-          videosCount: increment(1),
-          updatedAt: serverTimestamp(),
-        });
-
-        batch.set(doc(db, 'videos', vid), {
+        const nowMs = Date.now();
+        const createdVideo: VideoItem = {
+          id: vid,
           authorId: currentProfile.uid,
           authorName: currentProfile.displayName,
           authorAvatarUrl: currentProfile.avatarUrl,
@@ -1548,15 +1573,13 @@ function QaimZekiApp() {
           viewsCount: 0,
           likesCount: 0,
           commentsCount: 0,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        await batch.commit();
+          createdAt: nowMs,
+          updatedAt: nowMs,
+        };
 
-        if (!existingDbChannel) {
-          setDbChannels((prev) => [
-            {
-              id: targetChannelId,
+        if (!saveLocallyOnly) {
+          if (!existingDbChannel) {
+            await setDoc(doc(db, 'channels', targetChannelId), {
               ownerId: currentProfile.uid,
               ownerName: currentProfile.displayName,
               ownerAvatarUrl: currentProfile.avatarUrl,
@@ -1566,23 +1589,19 @@ function QaimZekiApp() {
               bannerUrl: '',
               avatarUrl: currentProfile.avatarUrl,
               subscribersCount: 0,
-              videosCount: 1,
-              createdAt: Date.now(),
-              updatedAt: Date.now(),
-            },
-            ...prev,
-          ]);
-        } else {
-          setDbChannels((prev) =>
-            prev.map((c) =>
-              c.id === targetChannelId ? { ...c, videosCount: c.videosCount + 1 } : c
-            )
-          );
-        }
+              videosCount: 0,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
 
-        setDbVideos((prev) => [
-          {
-            id: vid,
+          const batch = writeBatch(db);
+          batch.update(doc(db, 'channels', targetChannelId), {
+            videosCount: increment(1),
+            updatedAt: serverTimestamp(),
+          });
+
+          batch.set(doc(db, 'videos', vid), {
             authorId: currentProfile.uid,
             authorName: currentProfile.displayName,
             authorAvatarUrl: currentProfile.avatarUrl,
@@ -1599,12 +1618,44 @@ function QaimZekiApp() {
             viewsCount: 0,
             likesCount: 0,
             commentsCount: 0,
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-          ...prev,
-        ]);
-        if (data.meta) {
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          await batch.commit();
+        } else {
+          saveLocalVideos([createdVideo, ...loadLocalVideos().filter((v) => v.id !== vid)]);
+        }
+
+        if (!existingDbChannel) {
+          setDbChannels((prev) => [
+            {
+              id: targetChannelId,
+              ownerId: currentProfile.uid,
+              ownerName: currentProfile.displayName,
+              ownerAvatarUrl: currentProfile.avatarUrl,
+              name: targetChannelName,
+              handle: currentProfile.handle,
+              description: currentProfile.bio || '',
+              bannerUrl: '',
+              avatarUrl: currentProfile.avatarUrl,
+              subscribersCount: 0,
+              videosCount: 1,
+              createdAt: nowMs,
+              updatedAt: nowMs,
+            },
+            ...prev,
+          ]);
+        } else {
+          setDbChannels((prev) =>
+            prev.map((c) =>
+              c.id === targetChannelId ? { ...c, videosCount: c.videosCount + 1 } : c
+            )
+          );
+        }
+
+        setDbVideos((prev) => [createdVideo, ...prev.filter((v) => v.id !== vid)]);
+
+        if (data.meta && !saveLocallyOnly) {
           try {
             const savedMeta = await saveVideoMeta({
               videoId: vid,
@@ -1626,19 +1677,29 @@ function QaimZekiApp() {
           }
         }
         if (data.kind === 'short') {
-          showToast('Shorts serverə yükləndi və açılır...');
+          showToast(
+            effectiveStorageMode === 'local'
+              ? 'Shorts cihazda yükləndi və açılır...'
+              : 'Shorts yükləndi və açılır...'
+          );
           setInitialShortId(vid);
           setActiveView('shorts');
         } else {
-          showToast('Video serverə yükləndi və bütün istifadəçilər üçün paylaşıldı');
+          showToast(
+            effectiveStorageMode === 'local'
+              ? 'Video cihazda yükləndi və kanalınızda hazırdır'
+              : saveLocallyOnly
+                ? 'Video yükləndi və kanalınızda hazırdır'
+                : 'Video serverə yükləndi və bütün istifadəçilər üçün paylaşıldı'
+          );
         }
       } catch (error) {
-        if (
-          error instanceof Error &&
-          data.localBlob &&
-          effectiveStorageMode !== 'url'
-        ) {
+        if (error instanceof Error && data.localBlob && !savedLocalBlob) {
           showToast(error.message);
+          throw error;
+        }
+        if (error instanceof Error && saveLocallyOnly) {
+          showToast(error.message || 'Video yadda saxlanıla bilmədi.');
           throw error;
         }
         handleFirestoreError(error, OperationType.CREATE, `videos/${vid}`);
@@ -1887,6 +1948,23 @@ function QaimZekiApp() {
     async (video: VideoItem) => {
       if (video.isShowcase) {
         showToast('Nümunə video silinə bilməz');
+        return;
+      }
+      const localList = loadLocalVideos();
+      const isLocalVideo = localList.some((v) => v.id === video.id);
+      if (isLocalVideo || !auth.currentUser) {
+        if (isLocalVideo) {
+          saveLocalVideos(localList.filter((v) => v.id !== video.id));
+        }
+        setDbVideos((prev) => prev.filter((v) => v.id !== video.id));
+        setDbChannels((prev) =>
+          prev.map((c) =>
+            c.id === video.channelId
+              ? { ...c, videosCount: Math.max(0, c.videosCount - 1) }
+              : c
+          )
+        );
+        showToast('Video silindi');
         return;
       }
       try {

@@ -61,6 +61,23 @@ export const AccountAboutPage: React.FC<AccountAboutPageProps> = ({
   const [savingRealName, setSavingRealName] = useState(false);
   const [statusError, setStatusError] = useState('');
 
+  const buildHints = () => {
+    if (!currentUser) return undefined;
+    return {
+      uid: currentUser.uid,
+      email: email || fallbackEmail || auth.currentUser?.email || '',
+      displayName: channelName || currentUser.displayName,
+      handle: currentUser.handle,
+      avatarUrl: currentUser.avatarUrl,
+      joinedAtMs: joinedAtMs && joinedAtMs > 0 ? joinedAtMs : undefined,
+    };
+  };
+
+  useEffect(() => {
+    setRevealedCode(null);
+    setCodeError('');
+  }, [currentUser?.uid]);
+
   useEffect(() => {
     if (!currentUser) {
       setLoading(false);
@@ -70,8 +87,12 @@ export const AccountAboutPage: React.FC<AccountAboutPageProps> = ({
     setLoading(true);
     setStatusError('');
     fetchAccountAbout({
+      uid: currentUser.uid,
+      email: fallbackEmail || auth.currentUser?.email || '',
       displayName: channelName || currentUser.displayName,
       handle: currentUser.handle,
+      avatarUrl: currentUser.avatarUrl,
+      joinedAtMs: joinedAtMs && joinedAtMs > 0 ? joinedAtMs : undefined,
     }).then((res) => {
       if (!active) return;
       if (res.ok) {
@@ -100,7 +121,7 @@ export const AccountAboutPage: React.FC<AccountAboutPageProps> = ({
     }
     setCodeBusy(true);
     setCodeError('');
-    const res = await revealMyRecoveryCode();
+    const res = await revealMyRecoveryCode(buildHints());
     setCodeBusy(false);
     if (res.ok) {
       setRevealedCode(res.recoveryCode);
@@ -124,7 +145,7 @@ export const AccountAboutPage: React.FC<AccountAboutPageProps> = ({
     e.preventDefault();
     setSavingRealName(true);
     setStatusError('');
-    const res = await updateAccountRealName(realNameDraft);
+    const res = await updateAccountRealName(realNameDraft, buildHints());
     setSavingRealName(false);
     if (res.ok) {
       setRealName(res.realName);
