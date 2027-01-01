@@ -125,6 +125,11 @@ import {
   saveModerationLogs,
 } from './lib/moderationStore';
 import {
+  type ChannelProfileOverride,
+  loadChannelOverrides,
+  saveChannelOverride,
+} from './lib/localChannelOverrides';
+import {
   type ProCurrency,
   type ScheduledAiMessage,
   type UveysProState,
@@ -265,6 +270,9 @@ function QaimZekiApp() {
   // Live Firestore collections (merged with curated showcase catalog)
   const [dbProfiles, setDbProfiles] = useState<PublicProfile[]>([]);
   const [dbChannels, setDbChannels] = useState<ChannelItem[]>([]);
+  const [channelOverrides, setChannelOverrides] = useState<Record<string, ChannelProfileOverride>>(
+    () => loadChannelOverrides()
+  );
   const [dbVideos, setDbVideos] = useState<VideoItem[]>(() => loadLocalVideos());
   const [dbStories, setDbStories] = useState<StoryItem[]>([]);
 
@@ -805,50 +813,105 @@ function QaimZekiApp() {
     return unsub;
   }, [authReady, uid]);
 
-  // Real Firestore datasets merged with local engagement deltas (excluding banned accounts)
+  // Real Firestore datasets merged with local engagement deltas & saved profile overrides
   const allProfiles = useMemo(() => {
     const byId = new Map<string, PublicProfile>();
     for (const p of dbProfiles) {
       if (bannedUidSet.has(p.uid)) continue;
+      const ov = channelOverrides[p.uid];
       const delta = localFollowsOverlay[p.uid] || 0;
+      const base: PublicProfile = ov
+        ? {
+            ...p,
+            displayName: ov.name || p.displayName,
+            handle: ov.handle || p.handle,
+            bio: ov.description ?? p.bio,
+            avatarUrl: ov.avatarUrl !== undefined ? ov.avatarUrl : p.avatarUrl,
+          }
+        : p;
       byId.set(
         p.uid,
         delta !== 0
-          ? { ...p, followersCount: Math.max(0, (p.followersCount || 0) + delta) }
-          : p
+          ? { ...base, followersCount: Math.max(0, (base.followersCount || 0) + delta) }
+          : base
       );
     }
     if (currentProfile && !bannedUidSet.has(currentProfile.uid)) {
+      const ov = channelOverrides[currentProfile.uid];
       const delta = localFollowsOverlay[currentProfile.uid] || 0;
+      const base: PublicProfile = ov
+        ? {
+            ...currentProfile,
+            displayName: ov.name || currentProfile.displayName,
+            handle: ov.handle || currentProfile.handle,
+            bio: ov.description ?? currentProfile.bio,
+            avatarUrl: ov.avatarUrl !== undefined ? ov.avatarUrl : currentProfile.avatarUrl,
+          }
+        : currentProfile;
       byId.set(
         currentProfile.uid,
         delta !== 0
           ? {
-              ...currentProfile,
-              followersCount: Math.max(0, (currentProfile.followersCount || 0) + delta),
+              ...base,
+              followersCount: Math.max(0, (base.followersCount || 0) + delta),
             }
-          : currentProfile
+          : base
       );
     }
     return Array.from(byId.values());
-  }, [dbProfiles, currentProfile, bannedUidSet, localFollowsOverlay]);
+  }, [dbProfiles, currentProfile, bannedUidSet, localFollowsOverlay, channelOverrides]);
 
   const allChannels = useMemo(() => {
     const byId = new Map<string, ChannelItem>();
+    const coveredOwners = new Set<string>();
     for (const c of dbChannels) {
       if (bannedUidSet.has(c.ownerId)) continue;
+      coveredOwners.add(c.ownerId);
+      const ov = channelOverrides[c.ownerId];
       const delta = localSubsOverlay[c.id] || 0;
+      const base: ChannelItem = ov
+        ? {
+            ...c,
+            name: ov.name || c.name,
+            handle: ov.handle || c.handle,
+            description: ov.description ?? c.description,
+            avatarUrl: ov.avatarUrl !== undefined ? ov.avatarUrl : c.avatarUrl,
+            bannerUrl: ov.bannerUrl !== undefined ? ov.bannerUrl : c.bannerUrl,
+            ownerName: ov.name || c.ownerName,
+            ownerAvatarUrl: ov.avatarUrl !== undefined ? ov.avatarUrl : c.ownerAvatarUrl,
+          }
+        : c;
       byId.set(
         c.id,
         delta !== 0
-          ? { ...c, subscribersCount: Math.max(0, (c.subscribersCount || 0) + delta) }
-          : c
+          ? { ...base, subscribersCount: Math.max(0, (base.subscribersCount || 0) + delta) }
+          : base
       );
+    }
+    // Synthesize channel cards for owners who saved local overrides (e.g. Umail accounts)
+    for (const ov of Object.values(channelOverrides)) {
+      if (coveredOwners.has(ov.uid) || bannedUidSet.has(ov.uid)) continue;
+      const synthId = `ch_${ov.uid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 16)}`;
+      const delta = localSubsOverlay[synthId] || 0;
+      byId.set(synthId, {
+        id: synthId,
+        ownerId: ov.uid,
+        ownerName: ov.name,
+        ownerAvatarUrl: ov.avatarUrl,
+        name: ov.name,
+        handle: ov.handle,
+        description: ov.description,
+        bannerUrl: ov.bannerUrl,
+        avatarUrl: ov.avatarUrl,
+        subscribersCount: Math.max(0, delta),
+        videosCount: 0,
+        createdAt: ov.updatedAtMs,
+      });
     }
     return Array.from(byId.values()).sort(
       (a, b) => toMillis(b.createdAt) - toMillis(a.createdAt)
     );
-  }, [dbChannels, bannedUidSet, localSubsOverlay]);
+  }, [dbChannels, bannedUidSet, localSubsOverlay, channelOverrides]);
 
   const allVideos = useMemo(() => {
     const byId = new Map<string, VideoItem>();
@@ -1976,10 +2039,11 @@ function QaimZekiApp() {
         showToast('Kanalın adı ən azı 2 simvol olmalıdır.');
         throw new Error('INVALID_NAME');
       }
-      const nextHandle =
+      const rawHandle =
         sanitizeHandle(data.handle || nextName) ||
         currentProfile.handle ||
         `user${currentProfile.uid.slice(0, 6)}`;
+      const nextHandle = rawHandle.length >= 2 ? rawHandle.slice(0, 32) : `u_${rawHandle || 'user'}`;
       const nextDesc = data.description.trim().slice(0, 220);
       const nextAvatarUrl = data.avatarUrl.trim();
       const nextBannerUrl = data.bannerUrl.trim();
@@ -2006,43 +2070,88 @@ function QaimZekiApp() {
       }
 
       if (data.bannerVideoBlob && nextBannerUrl.startsWith('local:')) {
-        await saveLocalMediaBlob(nextBannerUrl.slice(6), data.bannerVideoBlob);
+        try {
+          await saveLocalMediaBlob(nextBannerUrl.slice(6), data.bannerVideoBlob);
+        } catch (err) {
+          console.warn('Local banner video save notice:', err);
+        }
       }
 
       const existingDbChannel = dbChannels.find((c) => c.ownerId === currentProfile.uid);
       const targetChannelId =
         existingDbChannel?.id || `ch_${currentProfile.uid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 16)}`;
 
-      const channelPayload = {
+      // 1) Always persist locally first so Umail / recovery / offline saves NEVER fail
+      const savedOverrides = saveChannelOverride({
+        uid: currentProfile.uid,
         name: nextName,
         handle: nextHandle,
         description: nextDesc,
         avatarUrl: nextAvatarUrl,
         bannerUrl: nextBannerUrl,
-        ownerName: nextName,
-        ownerAvatarUrl: nextAvatarUrl,
-        updatedAt: serverTimestamp(),
-      };
-
-      if (existingDbChannel) {
-        await updateDoc(doc(db, 'channels', targetChannelId), channelPayload);
-      } else {
-        await setDoc(doc(db, 'channels', targetChannelId), {
-          ownerId: currentProfile.uid,
-          ...channelPayload,
-          subscribersCount: 0,
-          videosCount: 0,
-          createdAt: serverTimestamp(),
-        });
-      }
-
-      await updateDoc(doc(db, 'publicProfiles', currentProfile.uid), {
-        displayName: nextName,
-        handle: nextHandle,
-        bio: nextDesc,
-        avatarUrl: nextAvatarUrl,
-        updatedAt: serverTimestamp(),
+        updatedAtMs: Date.now(),
       });
+      setChannelOverrides(savedOverrides);
+
+      // 2) Best-effort cloud sync for verified Firebase Auth users
+      const fbUser = auth.currentUser;
+      if (fbUser && fbUser.uid === currentProfile.uid && fbUser.emailVerified) {
+        const channelPayload = {
+          name: nextName,
+          handle: nextHandle,
+          description: nextDesc,
+          avatarUrl: nextAvatarUrl,
+          bannerUrl: nextBannerUrl,
+          ownerName: nextName,
+          ownerAvatarUrl: nextAvatarUrl,
+          updatedAt: serverTimestamp(),
+        };
+
+        try {
+          if (existingDbChannel) {
+            await updateDoc(doc(db, 'channels', targetChannelId), channelPayload);
+          } else {
+            await setDoc(doc(db, 'channels', targetChannelId), {
+              ownerId: currentProfile.uid,
+              ...channelPayload,
+              subscribersCount: 0,
+              videosCount: 0,
+              createdAt: serverTimestamp(),
+            });
+          }
+        } catch (err) {
+          console.warn('Channel cloud sync notice:', err);
+        }
+
+        try {
+          const pubRef = doc(db, 'publicProfiles', currentProfile.uid);
+          const pubSnap = await getDoc(pubRef);
+          if (pubSnap.exists()) {
+            await updateDoc(pubRef, {
+              displayName: nextName,
+              handle: nextHandle,
+              bio: nextDesc,
+              avatarUrl: nextAvatarUrl,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await setDoc(pubRef, {
+              uid: currentProfile.uid,
+              displayName: nextName,
+              handle: nextHandle,
+              bio: nextDesc,
+              avatarUrl: nextAvatarUrl,
+              followersCount: 0,
+              followingCount: 0,
+              postsCount: 0,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } catch (err) {
+          console.warn('Profile cloud sync notice:', err);
+        }
+      }
 
       setCurrentProfile((prev) =>
         prev

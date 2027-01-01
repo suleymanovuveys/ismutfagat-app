@@ -28,7 +28,6 @@ import {
   Square,
   SquarePen,
   Trash2,
-  Video,
   Volume2,
   VolumeX,
   Wrench,
@@ -88,7 +87,6 @@ import { type AppLang, t } from '../lib/i18n';
 import { Avatar } from './Avatar';
 import { InlineGeneratedImageCard, InlinePhotoEditorCard } from './UveysInlineImageCards';
 import { UveysAILogo } from './UveysAILogo';
-import { UveysVideoCallModal } from './UveysVideoCallModal';
 import { UveysVideoStudioModal } from './UveysVideoStudioModal';
 
 interface UveysAIViewProps {
@@ -418,7 +416,6 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
 }) => {
   const s = t((lang as AppLang) || 'az');
   const [showPro, setShowPro] = useState(false);
-  const [showVideoCall, setShowVideoCall] = useState(false);
   const [showVideoStudio, setShowVideoStudio] = useState(false);
   const [aiMode, setAiMode] = useState<UveysAiMode>('general');
   const [listeningVoice, setListeningVoice] = useState(false);
@@ -1292,31 +1289,31 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
       />
 
       {/* Minimal Full-Screen Header — Back + UveysAI on left, ONLY Pro on right */}
-      <header className="shrink-0 h-14 border-b border-white/[0.07] bg-[#0a0e17]/95 backdrop-blur-md">
-        <div className="max-w-3xl mx-auto h-full px-3.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+      <header className="shrink-0 h-14 border-b border-white/[0.08] bg-[#0a0e17]/95 backdrop-blur-md">
+        <div className="max-w-3xl mx-auto h-full px-3 sm:px-4 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             {showPro ? (
               <button
                 onClick={() => setShowPro(false)}
-                aria-label="Söhbətə qayıt"
-                className="w-9 h-9 rounded-xl bg-[#131823] border border-white/[0.08] flex items-center justify-center text-white cursor-pointer hover:bg-[#1a2234] shrink-0"
+                aria-label={s.uveysClose}
+                className="w-8 h-8 rounded-xl bg-[#131823] border border-white/[0.08] flex items-center justify-center text-white cursor-pointer hover:bg-[#1a2234] shrink-0"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
             ) : onBack ? (
               <button
                 onClick={onBack}
-                aria-label="Geri qayıt"
-                className="w-9 h-9 rounded-xl bg-[#131823] border border-white/[0.08] flex items-center justify-center text-white cursor-pointer hover:bg-[#1a2234] shrink-0"
+                aria-label={s.uveysClose}
+                className="w-8 h-8 rounded-xl bg-[#131823] border border-white/[0.08] flex items-center justify-center text-white cursor-pointer hover:bg-[#1a2234] shrink-0"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
             ) : null}
 
-            <UveysAILogo size="md" />
+            <UveysAILogo size="md" className="shrink-0" />
 
             <div className="min-w-0">
-              <h1 className="font-display text-[15px] font-bold text-white leading-tight truncate">
+              <h1 className="font-display text-[16px] font-bold tracking-tight text-white leading-tight whitespace-nowrap">
                 {showPro ? 'UveysAI Pro' : 'UveysAI'}
               </h1>
               <p className="text-[11px] text-[#8b95a7] leading-tight truncate">
@@ -1329,7 +1326,7 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {!showPro && (
               <>
                 <button
@@ -1365,33 +1362,26 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
               type="button"
               onClick={() => setShowVideoStudio(true)}
               aria-label={s.uveysCreateVideo}
-              className="h-9 px-2.5 sm:px-3 rounded-xl bg-[#2563eb]/20 border border-[#3b82f6]/45 text-[#93c5fd] hover:bg-[#2563eb]/30 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+              title={s.uveysCreateVideo}
+              className="h-9 w-9 sm:w-auto sm:px-3 rounded-xl bg-[#2563eb]/15 border border-[#3b82f6]/40 text-[#93c5fd] hover:bg-[#2563eb]/25 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
             >
-              <Film className="w-3.5 h-3.5" />
+              <Film className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden sm:inline">{s.uveysVideo}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowVideoCall(true)}
-              aria-label={s.uveysCall}
-              className="h-9 w-9 sm:w-auto sm:px-3 rounded-xl bg-[#22d3ee]/12 border border-[#38bdf8]/40 text-[#38bdf8] hover:bg-[#22d3ee]/20 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
-            >
-              <Video className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{s.uveysCall}</span>
             </button>
             <button
               onClick={() => {
                 setShowHistory(false);
                 setShowPro((v) => !v);
               }}
-              className={`relative h-9 px-2.5 sm:px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+              aria-label="UveysAI Pro"
+              className={`relative h-9 px-2.5 sm:px-3 rounded-xl border text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer shrink-0 ${
                 showPro || isPro
                   ? 'bg-amber-500 border-amber-500 text-[#0a0e17]'
                   : 'bg-amber-500/10 border-amber-500/35 text-amber-400 hover:bg-amber-500/20'
               }`}
             >
               <Crown className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Pro</span>
+              <span>Pro</span>
               {isPro && pendingCount > 0 && (
                 <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-[#0a0e17] text-amber-400 text-[9px] font-bold leading-[16px] text-center tabular-nums">
                   {pendingCount}
@@ -1550,9 +1540,9 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                       <Film className="w-4 h-4 text-white" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-white">Video yarat (maks. 1 dəq MP4)</p>
+                      <p className="text-xs font-bold text-white">{s.uveysVideoCardTitle}</p>
                       <p className="text-[10px] text-[#93c5fd]">
-                        10 pulsuz video şansı · sonrası UveysAI Pro (5 AZN)
+                        {s.uveysVideoCardSub}
                       </p>
                     </div>
                   </button>
@@ -1568,9 +1558,9 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                       <Globe className="w-4 h-4 text-[#38bdf8]" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-white">İnternetdə axtarış</p>
+                      <p className="text-xs font-semibold text-white">{s.uveysWebSearch}</p>
                       <p className="text-[10px] text-[#8b95a7]">
-                        Aktual xəbərlər, canlı hava proqnozu və təsdiqlənmiş cavablar
+                        {s.uveysWebSearchSub}
                       </p>
                     </div>
                   </button>
@@ -1580,8 +1570,8 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                     className="text-left px-3.5 py-3 rounded-xl bg-[#131823] border border-white/[0.08] hover:border-[#3b82f6]/60 transition-colors cursor-pointer space-y-1"
                   >
                     <ImageIcon className="w-4 h-4 text-[#38bdf8]" />
-                    <p className="text-xs font-semibold text-white">Şəkil yarat</p>
-                    <p className="text-[10px] text-[#8b95a7]">Bakı gecə mənzərəsi</p>
+                    <p className="text-xs font-semibold text-white">{s.uveysGenImage}</p>
+                    <p className="text-[10px] text-[#8b95a7]">{s.uveysGenImageSub}</p>
                   </button>
 
                   <button
@@ -1589,8 +1579,8 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                     className="text-left px-3.5 py-3 rounded-xl bg-[#131823] border border-white/[0.08] hover:border-[#3b82f6]/60 transition-colors cursor-pointer space-y-1"
                   >
                     <Sparkles className="w-4 h-4 text-emerald-400" />
-                    <p className="text-xs font-semibold text-white">Foto düzəlt</p>
-                    <p className="text-[10px] text-[#8b95a7]">Şəkil yüklə, filtr vur</p>
+                    <p className="text-xs font-semibold text-white">{s.uveysEditPhoto}</p>
+                    <p className="text-[10px] text-[#8b95a7]">{s.uveysEditPhotoSub}</p>
                   </button>
 
                   <button
@@ -1598,8 +1588,8 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                     className="text-left px-3.5 py-3 rounded-xl bg-[#131823] border border-white/[0.08] hover:border-[#3b82f6]/60 transition-colors cursor-pointer space-y-1"
                   >
                     <Wrench className="w-4 h-4 text-amber-400" />
-                    <p className="text-xs font-semibold text-white">Xəta düzəlt</p>
-                    <p className="text-[10px] text-[#8b95a7]">Sistem sağlamlığı {healthScore}%</p>
+                    <p className="text-xs font-semibold text-white">{s.uveysFixIssue}</p>
+                    <p className="text-[10px] text-[#8b95a7]">{healthScore}%</p>
                   </button>
 
                   <button
@@ -1607,8 +1597,8 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                     className="text-left px-3.5 py-3 rounded-xl bg-[#131823] border border-white/[0.08] hover:border-rose-500/60 transition-colors cursor-pointer space-y-1"
                   >
                     <ShieldCheck className="w-4 h-4 text-rose-400" />
-                    <p className="text-xs font-semibold text-white">Qayda və 18+</p>
-                    <p className="text-[10px] text-[#8b95a7]">Hamı üçün pulsuz qoruma</p>
+                    <p className="text-xs font-semibold text-white">{s.uveysSafetyScan}</p>
+                    <p className="text-[10px] text-[#8b95a7]">{s.uveysSafetyScanSub}</p>
                   </button>
 
                   <button
@@ -1616,8 +1606,8 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                     className="text-left px-3.5 py-3 rounded-xl bg-[#131823] border border-white/[0.08] hover:border-purple-500/60 transition-colors cursor-pointer space-y-1"
                   >
                     <MessageSquare className="w-4 h-4 text-purple-400" />
-                    <p className="text-xs font-semibold text-white">Ssenari və hashtag</p>
-                    <p className="text-[10px] text-[#8b95a7]">Viral başlıq və mətn</p>
+                    <p className="text-xs font-semibold text-white">{s.uveysScriptCard}</p>
+                    <p className="text-[10px] text-[#8b95a7]">{s.uveysScriptCardSub}</p>
                   </button>
 
                   <button
@@ -1625,8 +1615,8 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
                     className="text-left px-3.5 py-3 rounded-xl bg-[#131823] border border-white/[0.08] hover:border-cyan-500/60 transition-colors cursor-pointer space-y-1"
                   >
                     <Send className="w-4 h-4 text-cyan-400" />
-                    <p className="text-xs font-semibold text-white">Kod və tərcümə</p>
-                    <p className="text-[10px] text-[#8b95a7]">Proqramlaşdırma köməkçisi</p>
+                    <p className="text-xs font-semibold text-white">{s.uveysCodeCard}</p>
+                    <p className="text-[10px] text-[#8b95a7]">{s.uveysCodeCardSub}</p>
                   </button>
                 </div>
               </div>
@@ -2048,42 +2038,34 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
               <div className="flex flex-wrap gap-1.5">
                 {[
                   {
-                    label: webSearchMode ? 'İnternet axtarışı (Aktiv)' : 'İnternetdə axtar',
+                    label: s.uveysWebSearch,
                     action: () => {
                       setWebSearchMode((v) => !v);
                       textareaRef.current?.focus();
                     },
                   },
                   {
-                    label: 'Şəkil yarat',
+                    label: s.uveysGenImage,
                     action: () => sendMessage('Bakı gecə şəkil yarat'),
                   },
                   {
-                    label: 'Foto yüklə və düzəlt',
+                    label: s.uveysEditPhoto,
                     action: () => fileInputRef.current?.click(),
                   },
                   {
-                    label: 'Xətaları yoxla',
+                    label: s.uveysFixIssue,
                     action: () => sendMessage('Xətaları yoxla və düzəlt'),
                   },
                   {
-                    label: 'Porno / 18+ skanı',
+                    label: s.uveysSafetyScan,
                     action: () => sendMessage('Porno skanı et'),
                   },
                   {
-                    label: 'Video ideyası',
-                    action: () => sendMessage('Video ideyası ver'),
-                  },
-                  {
-                    label: 'Güclü şifrə',
-                    action: () => sendMessage('Güclü şifrə yarat'),
-                  },
-                  {
-                    label: 'Planlı mesaj (Pro)',
+                    label: s.uveysScheduledMsg,
                     action: () => setShowPro(true),
                   },
                   ...(messages.length > 0
-                    ? [{ label: 'Yeni söhbət', action: handleResetChat }]
+                    ? [{ label: s.uveysNewChat, action: handleResetChat }]
                     : []),
                 ].map((item) => (
                   <button
@@ -2741,21 +2723,6 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
         </div>
       )}
       </div>
-      {showVideoCall && (
-        <UveysVideoCallModal
-          currentUser={currentUser}
-          profiles={profiles}
-          channels={channels}
-          videos={videos}
-          storiesCount={stories.length}
-          diagnostics={diagnostics}
-          violations={violations}
-          memory={memory}
-          lang={lang}
-          onClose={() => setShowVideoCall(false)}
-          onNotify={onNotify}
-        />
-      )}
       <UveysVideoStudioModal
         open={showVideoStudio}
         onClose={() => setShowVideoStudio(false)}

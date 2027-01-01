@@ -770,7 +770,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <span className="flex items-center gap-3">
             <User className="w-4 h-4 text-[#3b82f6]" />
             <span>
-              <span className="block text-sm font-medium text-white">Hesab haqqında</span>
+              <span className="block text-sm font-medium text-white">{s.accountAbout}</span>
               <span className="block text-[11px] text-[#6f7b91]">
                 Gmail, qoşulma tarixi və gizli bərpa kodu
               </span>
@@ -925,7 +925,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-white/[0.03]"
           >
             <span className="flex items-center gap-3 text-sm font-medium text-white">
-              <ShieldCheck className="w-4 h-4 text-emerald-400" /> Təhlükəsizlik Mərkəzi
+              <ShieldCheck className="w-4 h-4 text-emerald-400" /> {s.securityCenter}
             </span>
             <ChevronRight className="w-4 h-4 text-[#6f7b91]" />
           </button>

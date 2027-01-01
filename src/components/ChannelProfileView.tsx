@@ -928,7 +928,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
             className="absolute top-3 left-3 min-h-[38px] px-3.5 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:bg-black/65 transition-colors keep-white"
           >
             <Pencil className="w-3.5 h-3.5" />
-            <span>Kanalı düzəlt</span>
+            <span>{s.editChannel}</span>
           </button>
         )}
 
@@ -986,8 +986,8 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
         </div>
       </div>
 
-      <div className="px-4 -mt-10 relative space-y-4">
-        {/* Avatar + Name + Camera badge */}
+      <div className="px-4 -mt-9 relative space-y-3.5">
+        {/* Avatar + Name + Verification tick */}
         <div className="flex items-end gap-3.5">
           <div className="relative shrink-0">
             <button
@@ -1004,27 +1004,27 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
                 size="lg"
                 hasStory={activeStories.length > 0}
                 gradientClass="bg-gradient-to-br from-[#22d3ee] to-[#2563eb]"
-                className="border-[3.5px] border-[#0a0e17] w-[78px] h-[78px] text-2xl shadow-xl"
+                className="border-[3.5px] border-[#0a0e17] w-[80px] h-[80px] text-2xl shadow-xl"
               />
             </button>
             {isOwner && currentUser && onUpdateChannel && (
               <button
                 type="button"
                 onClick={openChannelEditor}
-                aria-label="Profil şəkli və kanalı dəyiş"
-                title="Profil şəkli dəyiş"
+                aria-label={s.changeAvatar}
+                title={s.changeAvatar}
                 className="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-[#2563eb] border-2 border-[#0a0e17] text-white flex items-center justify-center cursor-pointer hover:bg-[#3b82f6] shadow-md keep-white"
               >
                 <Camera className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
-          <div className="pb-1 min-w-0 flex-1">
-            <h1 className="font-display text-xl font-bold text-white flex items-center gap-1.5 min-w-0">
+          <div className="pb-1.5 min-w-0 flex-1">
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-white flex items-center gap-1.5 min-w-0 leading-tight">
               <span className="truncate">{displayName}</span>
               <VerificationTick count={verificationFollowerCount} size="md" />
             </h1>
-            <p className="text-xs text-[#8b95a7] truncate">
+            <p className="text-xs text-[#8b95a7] truncate mt-0.5">
               {handle ? `@${handle}` : 'ismutfagat'}
               {displayCountry ? ` · ${getCountryDisplayName(displayCountry)}` : ''}
             </p>
@@ -1051,7 +1051,9 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
           </div>
         </div>
 
-        <p className="text-xs sm:text-sm text-[#cbd5e1] leading-relaxed">{bio}</p>
+        {bio && (
+          <p className="text-xs sm:text-sm text-[#cbd5e1] leading-relaxed px-0.5">{bio}</p>
+        )}
 
         {/* Action row */}
         {isOwner ? (
@@ -1216,7 +1218,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
           >
             {longVideos.length === 0 ? (
               <div className="sm:col-span-2 py-12 px-6 text-center rounded-2xl bg-[#131823] border border-white/[0.07] space-y-3">
-                <p className="text-sm font-semibold text-white">Hələ uzun video yoxdur</p>
+                <p className="text-sm font-semibold text-white">{s.noLongVideos}</p>
                 {isOwner && currentUser && (
                   <button
                     onClick={() => {
@@ -1403,7 +1405,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
         {tab === 'shorts' && (
           shortVideos.length === 0 ? (
             <div className="py-12 px-6 text-center rounded-2xl bg-[#131823] border border-white/[0.07] space-y-3">
-              <p className="text-sm font-semibold text-white">Hələ Shorts yoxdur</p>
+              <p className="text-sm font-semibold text-white">{s.noShorts}</p>
               {isOwner && currentUser && (
                 <button
                   onClick={() => {
@@ -1459,7 +1461,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
                   <Link2 className="w-4 h-4 text-[#8b95a7]" />
                 )}
                 <span>{window.location.host}/@{handle}</span>
-                {copiedUrl && <span className="text-emerald-400 text-[11px]">Kopyalandı</span>}
+                {copiedUrl && <span className="text-emerald-400 text-[11px]">{s.copied}</span>}
               </button>
               {profile?.createdAt ? (
                 <div className="flex items-center gap-2.5">
@@ -1488,10 +1490,10 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
 
             {isOwner && currentUser && onSaveProfileSettings && (
               <div className="p-4 rounded-2xl bg-[#131823] border border-white/[0.07] space-y-4">
-                <h2 className="text-xs font-bold text-white">Profil dizaynı və məxfilik</h2>
+                <h2 className="text-xs font-bold text-white">{s.profileDesignPrivacy}</h2>
 
                 <div className="space-y-1.5">
-                  <p className="text-[11px] text-[#8b95a7]">Mövzu</p>
+                  <p className="text-[11px] text-[#8b95a7]">{s.themeLabel}</p>
                   <div className="grid grid-cols-4 gap-1.5">
                     {(['obsidian', 'midnight', 'graphite', 'alabaster'] as ProfileThemeId[]).map(
                       (th) => (
@@ -1513,7 +1515,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <p className="text-[11px] text-[#8b95a7]">Video düzülüşü</p>
+                  <p className="text-[11px] text-[#8b95a7]">{s.videoLayout}</p>
                   <div className="grid grid-cols-3 gap-1.5">
                     {(
                       [
@@ -1539,7 +1541,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <p className="text-[11px] text-[#8b95a7]">Vurğu rəngi</p>
+                  <p className="text-[11px] text-[#8b95a7]">{s.accentColor}</p>
                   <div className="flex items-center gap-2">
                     {(['silver', 'cyan', 'emerald', 'amber'] as ProfileAccentId[]).map((ac) => (
                       <button
@@ -1557,7 +1559,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
 
                 <div className="space-y-1.5">
                   <label className="block text-[11px] text-[#8b95a7]">
-                    Yaşadığınız ölkə (kanal adının yanında bayraq)
+                    {s.yourCountry}
                   </label>
                   <select
                     value={draftSettings.country || ''}
@@ -2128,7 +2130,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
                       onClick={() => avatarInputRef.current?.click()}
                       className="min-h-[32px] px-3 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-white text-xs font-semibold cursor-pointer"
                     >
-                      Profil şəkli seç
+                      {s.changeAvatar}
                     </button>
                     {editChAvatar && (
                       <button
@@ -2136,7 +2138,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
                         onClick={() => setEditChAvatar('')}
                         className="min-h-[32px] px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-semibold cursor-pointer"
                       >
-                        Sil
+                        {s.removeLabel}
                       </button>
                     )}
                   </div>
@@ -2160,7 +2162,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
                     return;
                   }
                   try {
-                    const compressed = await compressImageToDataUrl(f, 512);
+                    const compressed = await compressImageToDataUrl(f, 384);
                     setEditChAvatar(compressed);
                   } catch {
                     setEditChError('Şəkil emal edilə bilmədi. Başqa şəkil seçin.');
@@ -2183,7 +2185,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
                     return;
                   }
                   try {
-                    const compressed = await compressImageToDataUrl(f, 1200);
+                    const compressed = await compressImageToDataUrl(f, 960);
                     setEditChBanner(compressed);
                     setEditChBannerBlob(null);
                     setEditChBannerPreview(compressed);
@@ -2223,7 +2225,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
               <div className="space-y-2.5">
                 <div>
                   <label className="block text-[11px] font-semibold text-[#94a3b8] mb-1">
-                    Kanalın adı
+                    {s.channelNameLabel}
                   </label>
                   <input
                     required
@@ -2237,7 +2239,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-[#94a3b8] mb-1">
-                    İstifadəçi adı (@handle)
+                    {s.handleLabel}
                   </label>
                   <input
                     maxLength={32}
@@ -2249,7 +2251,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-[#94a3b8] mb-1">
-                    Haqqında / Bio
+                    {s.bioLabel}
                   </label>
                   <textarea
                     rows={2}
@@ -2282,7 +2284,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
               {/* Banner Studio Picker */}
               <div className="space-y-3 rounded-2xl bg-[#0a0e17] border border-white/[0.08] p-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-white">Banner</span>
+                  <span className="text-xs font-bold text-white">{s.bannerLabel}</span>
                   {editChBanner && (
                     <button
                       type="button"
@@ -2293,7 +2295,7 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
                       }}
                       className="text-[11px] text-rose-400 hover:text-rose-300 cursor-pointer"
                     >
-                      Banneri təmizlə
+                      {s.clearBanner}
                     </button>
                   )}
                 </div>
@@ -2301,9 +2303,9 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
                 <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#121826] rounded-xl">
                   {(
                     [
-                      { id: 'video', label: 'Video', icon: Video },
-                      { id: 'image', label: 'Şəkil', icon: ImageIcon },
-                      { id: 'preset', label: 'Hazır fon', icon: Sparkles },
+                      { id: 'video', label: s.video, icon: Video },
+                      { id: 'image', label: s.photo, icon: ImageIcon },
+                      { id: 'preset', label: s.presetBg, icon: Sparkles },
                     ] as const
                   ).map(({ id, label, icon: Icon }) => (
                     <button
@@ -2427,14 +2429,14 @@ export const ChannelProfileView: React.FC<ChannelProfileViewProps> = ({
                 onClick={() => setShowEditChannel(false)}
                 className="flex-1 min-h-[42px] rounded-xl bg-white/[0.07] hover:bg-white/[0.12] text-xs font-semibold text-white cursor-pointer"
               >
-                Ləğv et
+                {s.cancel}
               </button>
               <button
                 type="submit"
                 disabled={savingChannel}
                 className="flex-1 min-h-[42px] rounded-xl qz-blue-btn text-xs font-bold text-white cursor-pointer disabled:opacity-50"
               >
-                {savingChannel ? 'Saxlanılır...' : 'Dəyişiklikləri saxla'}
+                {savingChannel ? s.saving : s.saveChanges}
               </button>
             </div>
           </form>
