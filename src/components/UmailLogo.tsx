@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import React from 'react';
 
 interface UmailLogoProps {
   size?: number;
@@ -6,15 +6,10 @@ interface UmailLogoProps {
 }
 
 /**
- * Original Umail (@umail.com) brand mark:
- * Signature rx=18 squircle matching ismutfagat's silhouette, pairing a bold
- * geometric "U" glyph with a clean folded envelope flap and sky-to-sapphire depth.
+ * Minimalist Umail (@umail.com) logo: solid black rounded square containing
+ * a bold white U-shaped mail mark with a rounded V envelope flap.
  */
 export const UmailLogo: React.FC<UmailLogoProps> = ({ size = 32, className = '' }) => {
-  const uid = useId().replace(/:/g, '');
-  const bgId = `umail-bg-${uid}`;
-  const sheenId = `umail-sheen-${uid}`;
-
   return (
     <svg
       width={size}
@@ -26,52 +21,27 @@ export const UmailLogo: React.FC<UmailLogoProps> = ({ size = 32, className = '' 
       aria-label="Umail"
       role="img"
     >
-      <defs>
-        <linearGradient id={bgId} x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#38bdf8" />
-          <stop offset="52%" stopColor="#2563eb" />
-          <stop offset="100%" stopColor="#0f172a" />
-        </linearGradient>
-        <linearGradient id={sheenId} x1="12" y1="6" x2="50" y2="34" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.3" />
-          <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-
-      {/* Outer squircle badge */}
-      <rect x="2" y="2" width="60" height="60" rx="18" fill={`url(#${bgId})`} />
-      <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="17.25" stroke="white" strokeOpacity="0.18" strokeWidth="1.5" />
-      <rect x="4" y="4" width="56" height="28" rx="14" fill={`url(#${sheenId})`} />
-
-      {/* Crisp geometric envelope body */}
+      {/* Solid black rounded-square badge with subtle border for dark UI contrast */}
+      <rect x="1" y="1" width="62" height="62" rx="16" fill="#000000" />
       <rect
-        x="12"
-        y="17"
-        width="40"
-        height="30"
-        rx="8"
-        fill="white"
-      />
-
-      {/* Bold "U" integrated with the folded mail flap */}
-      <path
-        d="M19 23.5L19 32.5C19 38.299 23.701 43 29.5 43H34.5C40.299 43 45 38.299 45 32.5V23.5"
-        stroke={`url(#${bgId})`}
-        strokeWidth="6.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M21 24.5L32 32.2L43 24.5"
-        stroke="#0f172a"
+        x="1.625"
+        y="1.625"
+        width="60.75"
+        height="60.75"
+        rx="15.375"
+        stroke="white"
         strokeOpacity="0.16"
-        strokeWidth="2.4"
+        strokeWidth="1.25"
+      />
+
+      {/* Bold white rounded U envelope emblem */}
+      <path
+        d="M17 20.5L32 32L47 20.5V31.5C47 40.3366 40.2843 47.5 32 47.5C23.7157 47.5 17 40.3366 17 31.5V20.5Z"
+        stroke="#FFFFFF"
+        strokeWidth="7.4"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-
-      {/* Subtle bright sky notification dot */}
-      <circle cx="49" cy="17" r="5" fill="#0ea5e9" stroke="#0a0e17" strokeWidth="2.4" />
     </svg>
   );
 };

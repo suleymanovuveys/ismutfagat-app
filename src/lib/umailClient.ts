@@ -642,3 +642,148 @@ export async function deleteUmailMessage(id: string): Promise<boolean> {
     return false;
   }
 }
+
+export async function changeUmailPassword(payload: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<{ ok: true; message: string } | { ok: false; message: string }> {
+  const newPassword = payload.newPassword || '';
+  if (newPassword.length < 4 || newPassword.length > 64) {
+    return { ok: false, message: 'Yeni şifrə 4–64 simvol arasında olmalıdır.' };
+  }
+
+  const runLocal = async (): Promise<{ ok: true; message: string } | { ok: false; message: string }> => {
+    const store = readLocalStore();
+    const acc = getLocalAccountForCaller(store, inMemoryLocalUid) || Object.values(store.accounts)[0];
+    if (!acc) return { ok: false, message: 'Əvvəlcə Umail hesabınıza daxil olun.' };
+    if (acc.hashHex) {
+      const check = await hashLocalPassword(payload.currentPassword || '', acc.saltHex);
+      if (check !== acc.hashHex) {
+        return { ok: false, message: 'Cari şifrə düzgün deyil.' };
+      }
+    }
+    const nextSalt = randomHex(16);
+    acc.saltHex = nextSalt;
+    acc.hashHex = await hashLocalPassword(newPassword, nextSalt);
+    writeLocalStore(store);
+    return { ok: true, message: 'Şifrə uğurla yeniləndi.' };
+  };
+
+  const token = await getBearerToken(false);
+  if (token?.startsWith(LOCAL_TOKEN_PREFIX)) return runLocal();
+
+  try {
+    const resp = await umailAuthFetch('/api/umail/change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!resp || isBackendUnavailableResponse(resp)) return runLocal();
+    const json = (await resp.json().catch(() => null)) as {
+      ok?: boolean;
+      message?: string;
+    } | null;
+    if (!json) return runLocal();
+    if (!resp.ok || !json.ok) {
+      return { ok: false, message: json.message || 'Şifrə dəyişdirilə bilmədi.' };
+    }
+    return { ok: true, message: json.message || 'Şifrə uğurla yeniləndi.' };
+  } catch {
+    return runLocal();
+  }
+}
+
+export interface AdminUmailAccount {
+  uid: string;
+  umail: string;
+  displayName: string;
+  handle: string;
+  source: 'umail' | 'linked';
+  isAdmin: boolean;
+  createdAtMs: number;
+}
+
+export interface AdminOverviewData {
+  adminUmail: string;
+  accountsCount: number;
+  messagesCount: number;
+  accounts: AdminUmailAccount[];
+}
+
+export async function fetchAdminOverview(): Promise<
+  { ok: true; data: AdminOverviewData } | { ok: false; message: string }
+> {
+  try {
+    const resp = await umailAuthFetch('/api/admin/overview');
+    if (!resp || isBackendUnavailableResponse(resp)) {
+      return { ok: false, message: 'Server bağlantısı tapılmadı.' };
+    }
+    const json = (await resp.json().catch(() => null)) as
+      | (Partial<AdminOverviewData> & { ok?: boolean; message?: string })
+      | null;
+    if (!resp.ok || !json?.ok) {
+      return { ok: false, message: json?.message || 'Admin məlumatları yüklənmədi.' };
+    }
+    return {
+      ok: true,
+      data: {
+        adminUmail: json.adminUmail || 'suleymanovuveys@umail.com',
+        accountsCount: Number(json.accountsCount || 0),
+        messagesCount: Number(json.messagesCount || 0),
+        accounts: Array.isArray(json.accounts) ? json.accounts : [],
+      },
+    };
+  } catch {
+    return { ok: false, message: 'Serverlə əlaqə yaradıla bilmədi.' };
+  }
+}
+
+export async function deleteAdminUmailAccount(
+  uid: string
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  try {
+    const resp = await umailAuthFetch(`/api/admin/accounts/${encodeURIComponent(uid)}`, {
+      method: 'DELETE',
+    });
+    if (!resp || isBackendUnavailableResponse(resp)) {
+      return { ok: false, message: 'Server bağlantısı tapılmadı.' };
+    }
+    const json = (await resp.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
+    if (!resp.ok || !json?.ok) {
+      return { ok: false, message: json?.message || 'Hesab silinə bilmədi.' };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, message: 'Serverlə əlaqə yaradıla bilmədi.' };
+  }
+}
+
+export async function sendAdminUmailWarning(payload: {
+  toUmail?: string;
+  broadcast?: boolean;
+  subject?: string;
+  message: string;
+}): Promise<{ ok: true; deliveredCount: number } | { ok: false; message: string }> {
+  try {
+    const resp = await umailAuthFetch('/api/admin/warn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!resp || isBackendUnavailableResponse(resp)) {
+      return { ok: false, message: 'Server bağlantısı tapılmadı.' };
+    }
+    const json = (await resp.json().catch(() => null)) as {
+      ok?: boolean;
+      deliveredCount?: number;
+      message?: string;
+    } | null;
+    if (!resp.ok || !json?.ok) {
+      return { ok: false, message: json?.message || 'Xəbərdarlıq göndərilmədi.' };
+    }
+    return { ok: true, deliveredCount: Number(json.deliveredCount || 0) };
+  } catch {
+    return { ok: false, message: 'Serverlə əlaqə yaradıla bilmədi.' };
+  }
+}
+

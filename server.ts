@@ -40,6 +40,10 @@ import {
   handleStreamUveysVideo,
 } from './server-uveys-video.js';
 import {
+  handleAdminDeleteAccount,
+  handleAdminOverview,
+  handleAdminSendWarning,
+  handleUmailChangePassword,
   handleUmailClaimAddress,
   handleUmailDelete,
   handleUmailGetMailbox,
@@ -2155,6 +2159,25 @@ async function startServer() {
 
   app.delete('/api/umail/messages/:id', (req: Request, res: Response) => {
     void handleUmailDelete(req, res);
+  });
+
+  app.post('/api/umail/change-password', (req: Request, res: Response) => {
+    void handleUmailChangePassword(req, res);
+  });
+
+  // ==========================================================
+  // Admin idarəetmə (yalnız suleymanovuveys@umail.com)
+  // ==========================================================
+  app.get('/api/admin/overview', (req: Request, res: Response) => {
+    void handleAdminOverview(req, res);
+  });
+
+  app.delete('/api/admin/accounts/:uid', (req: Request, res: Response) => {
+    void handleAdminDeleteAccount(req, res);
+  });
+
+  app.post('/api/admin/warn', (req: Request, res: Response) => {
+    void handleAdminSendWarning(req, res);
   });
 
   // Unknown API routes return clean JSON 404 (never HTML fallback)

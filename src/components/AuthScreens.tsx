@@ -390,7 +390,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
         {step === 'umail' ? (
           <div className="space-y-5 pt-2">
             <div className="flex justify-center">
-              <UmailLogo size={72} className="shadow-xl shadow-sky-500/20 rounded-[20px]" />
+              <UmailLogo size={72} className="shadow-xl shadow-black/45 rounded-[18px]" />
             </div>
             <div className="text-center space-y-1">
               <h1 className="font-display text-2xl font-bold text-white">Umail</h1>

@@ -23,6 +23,7 @@ import {
   RotateCcw,
   Search,
   Send,
+  Settings,
   ShieldCheck,
   Sparkles,
   Square,
@@ -416,6 +417,7 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
 }) => {
   const s = t((lang as AppLang) || 'az');
   const [showPro, setShowPro] = useState(false);
+  const [showUveysSettings, setShowUveysSettings] = useState(false);
   const [showVideoStudio, setShowVideoStudio] = useState(false);
   const [aiMode, setAiMode] = useState<UveysAiMode>('general');
   const [listeningVoice, setListeningVoice] = useState(false);
@@ -1288,7 +1290,7 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
         className="hidden"
       />
 
-      {/* Minimal Full-Screen Header — Back + UveysAI on left, ONLY Pro on right */}
+      {/* Clean Full-Screen Header — Back + UveysAI on left, ONLY Settings button on right */}
       <header className="shrink-0 h-14 border-b border-white/[0.08] bg-[#0a0e17]/95 backdrop-blur-md">
         <div className="max-w-3xl mx-auto h-full px-3 sm:px-4 flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -1319,78 +1321,222 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
               <p className="text-[11px] text-[#8b95a7] leading-tight truncate">
                 {showPro
                   ? isPro
-                    ? `${pendingCount}`
+                    ? `${pendingCount} planlı mesaj`
                     : activePrice.label
                   : s.uveysSubtitle}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {!showPro && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setShowHistory((v) => !v)}
-                  aria-label={s.uveysHistory}
-                  title={s.uveysHistory}
-                  className={`relative h-9 w-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                    showHistory
-                      ? 'bg-[#2563eb] border-[#3b82f6] text-white keep-white'
-                      : 'bg-[#131823] border-white/[0.08] text-[#cbd5e1] hover:text-white hover:bg-[#1a2234]'
-                  }`}
-                >
-                  <History className="w-4 h-4" />
-                  {threads.length > 0 && !showHistory && (
-                    <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-0.5 rounded-full bg-[#2563eb] text-white keep-white text-[9px] font-bold leading-[15px] text-center tabular-nums">
-                      {threads.length > 99 ? '99+' : threads.length}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetChat}
-                  aria-label={s.uveysNewChat}
-                  title={s.uveysNewChat}
-                  className="h-9 w-9 rounded-xl bg-[#131823] border border-white/[0.08] text-[#cbd5e1] hover:text-white hover:bg-[#1a2234] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                >
-                  <SquarePen className="w-4 h-4" />
-                </button>
-              </>
+          <button
+            type="button"
+            onClick={() => {
+              setShowHistory(false);
+              setShowUveysSettings((v) => !v);
+            }}
+            aria-label={s.settings}
+            title={s.settings}
+            className={`relative h-9 w-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+              showUveysSettings
+                ? 'bg-[#2563eb] border-[#3b82f6] text-white keep-white'
+                : 'bg-[#131823] border-white/[0.08] text-[#cbd5e1] hover:text-white hover:bg-[#1a2234]'
+            }`}
+          >
+            <Settings className="w-4 h-4" />
+            {(pendingCount > 0 || (isPro && !showUveysSettings)) && (
+              <span
+                className={`absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#0a0e17] ${
+                  isPro ? 'bg-amber-400' : 'bg-[#38bdf8]'
+                }`}
+              />
             )}
-            <button
-              type="button"
-              onClick={() => setShowVideoStudio(true)}
-              aria-label={s.uveysCreateVideo}
-              title={s.uveysCreateVideo}
-              className="h-9 w-9 sm:w-auto sm:px-3 rounded-xl bg-[#2563eb]/15 border border-[#3b82f6]/40 text-[#93c5fd] hover:bg-[#2563eb]/25 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
-            >
-              <Film className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-              <span className="hidden sm:inline">{s.uveysVideo}</span>
-            </button>
-            <button
-              onClick={() => {
-                setShowHistory(false);
-                setShowPro((v) => !v);
-              }}
-              aria-label="UveysAI Pro"
-              className={`relative h-9 px-2.5 sm:px-3 rounded-xl border text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer shrink-0 ${
-                showPro || isPro
-                  ? 'bg-amber-500 border-amber-500 text-[#0a0e17]'
-                  : 'bg-amber-500/10 border-amber-500/35 text-amber-400 hover:bg-amber-500/20'
-              }`}
-            >
-              <Crown className="w-3.5 h-3.5" />
-              <span>Pro</span>
-              {isPro && pendingCount > 0 && (
-                <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-[#0a0e17] text-amber-400 text-[9px] font-bold leading-[16px] text-center tabular-nums">
-                  {pendingCount}
-                </span>
-              )}
-            </button>
-          </div>
+          </button>
         </div>
       </header>
+
+      {/* UveysAI Settings Drawer (opened from top-right gear button) */}
+      {showUveysSettings && (
+        <div
+          className="fixed inset-0 z-40 bg-black/65 backdrop-blur-xs flex justify-end"
+          onClick={() => setShowUveysSettings(false)}
+        >
+          <div
+            className="w-full max-w-xs h-full bg-[#0d1320] border-l border-white/[0.08] flex flex-col shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 h-14 border-b border-white/[0.07] flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Settings className="w-4 h-4 text-[#38bdf8] shrink-0" />
+                <h2 className="text-sm font-bold text-white truncate">UveysAI {s.settings}</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowUveysSettings(false)}
+                aria-label={s.uveysClose}
+                className="w-8 h-8 rounded-lg bg-white/[0.05] text-[#94a3b8] hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+              {/* UveysAI Pro Card */}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowUveysSettings(false);
+                  setShowHistory(false);
+                  setShowPro(true);
+                }}
+                className="w-full rounded-2xl bg-gradient-to-br from-amber-500/20 to-orange-500/10 border border-amber-500/40 p-3.5 text-left hover:border-amber-400 transition-colors cursor-pointer"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-amber-500/25 border border-amber-400/40 flex items-center justify-center shrink-0">
+                      <Crown className="w-4 h-4 text-amber-300" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-white">UveysAI Pro</p>
+                      <p className="text-[11px] text-amber-200/80 truncate">
+                        {isPro ? 'Aktivdir · Planlı mesajlar' : `${formattedPrice} · Video & Planlı mesaj`}
+                      </p>
+                    </div>
+                  </div>
+                  {isPro && pendingCount > 0 && (
+                    <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-amber-400 text-[#0a0e17] text-[10px] font-bold flex items-center justify-center tabular-nums">
+                      {pendingCount}
+                    </span>
+                  )}
+                </div>
+              </button>
+
+              {/* Quick Actions */}
+              <div className="rounded-2xl bg-[#131823] border border-white/[0.07] divide-y divide-white/[0.06] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowUveysSettings(false);
+                    setShowPro(false);
+                    handleResetChat();
+                  }}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5 text-xs font-semibold text-white">
+                    <SquarePen className="w-4 h-4 text-[#38bdf8]" />
+                    <span>{s.uveysNewChat}</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowUveysSettings(false);
+                    setShowPro(false);
+                    setShowHistory(true);
+                  }}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5 text-xs font-semibold text-white">
+                    <History className="w-4 h-4 text-sky-400" />
+                    <span>{s.uveysHistory}</span>
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#8b95a7] tabular-nums">
+                    {threads.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowUveysSettings(false);
+                    setShowVideoStudio(true);
+                  }}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5 text-xs font-semibold text-white">
+                    <Film className="w-4 h-4 text-indigo-400" />
+                    <span>{s.uveysCreateVideo}</span>
+                  </span>
+                  <span className="text-[10px] font-semibold text-[#93c5fd]">MP4</span>
+                </button>
+              </div>
+
+              {/* Preferences */}
+              <div className="rounded-2xl bg-[#131823] border border-white/[0.07] divide-y divide-white/[0.06] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setWebSearchMode((v) => !v)}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5 text-xs font-semibold text-white">
+                    <Globe className="w-4 h-4 text-emerald-400" />
+                    <span>{s.uveysWebSearch}</span>
+                  </span>
+                  <span
+                    className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center ${
+                      webSearchMode ? 'bg-emerald-500 justify-end' : 'bg-[#253047] justify-start'
+                    }`}
+                  >
+                    <span className="w-4 h-4 rounded-full bg-white shadow" />
+                  </span>
+                </button>
+
+                {memory.rememberedName && (
+                  <div className="px-3.5 py-3 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[11px] text-[#8b95a7]">Yadda saxlanan ad</p>
+                      <p className="text-xs font-semibold text-white truncate">{memory.rememberedName}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cleared: UveysChatMemory = { ...memory, rememberedName: undefined };
+                        setMemory(cleared);
+                        saveAccountMemory(accountUid, cleared);
+                        onNotify?.('Yaddaş təmizləndi.');
+                      }}
+                      className="text-[11px] font-semibold text-rose-300 hover:text-rose-200 cursor-pointer shrink-0"
+                    >
+                      Sil
+                    </button>
+                  </div>
+                )}
+
+                {threads.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleClearAllHistory();
+                      setShowUveysSettings(false);
+                    }}
+                    className="w-full px-3.5 py-3 flex items-center gap-2.5 text-left text-xs font-semibold text-rose-300 hover:bg-rose-500/10 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>{s.uveysClearHistory}</span>
+                  </button>
+                )}
+              </div>
+
+              {showPro && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPro(false);
+                    setShowUveysSettings(false);
+                  }}
+                  className="w-full h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-white cursor-pointer"
+                >
+                  Söhbətə qayıt
+                </button>
+              )}
+            </div>
+
+            <div className="px-4 py-3 border-t border-white/[0.06] text-[10px] text-[#64748b] leading-relaxed shrink-0">
+              Bütün dillərdə aktivdir (ivrit/İsrail dili istisna) · Canlı internet axtarışı aktivdir
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Per-account UveysAI History Drawer */}
       {showHistory && !showPro && (
@@ -1518,7 +1664,7 @@ export const UveysAIView: React.FC<UveysAIViewProps> = ({
           <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
             {messages.length === 0 ? (
               <div className="min-h-full flex flex-col items-center justify-center text-center py-8 px-2">
-                <UveysAILogo size="lg" className="shadow-[0_10px_28px_rgba(37,99,235,0.28)] mb-4" />
+                <UveysAILogo size="lg" className="shadow-[0_10px_28px_rgba(0,0,0,0.45)] mb-4" />
                 <h2 className="font-display text-xl font-bold text-white">
                   {s.uveysEmptyGreeting}
                   {memory.rememberedName || currentUser?.displayName

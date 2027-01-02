@@ -42,6 +42,7 @@ export interface UmailAccount {
   passwordSalt: string; // empty for linked Google/Firebase users
   passwordHash: string; // empty for linked Google/Firebase users
   source: 'umail' | 'linked';
+  passwordChangedAtMs?: number;
   createdAtMs: number;
   updatedAtMs: number;
 }
@@ -426,7 +427,8 @@ export async function handleUmailLogin(req: Request, res: Response): Promise<voi
 
   if (umail === ADMIN_UMAIL_ADDRESS) {
     const envAdminPw = getConfiguredAdminUmailPassword();
-    if (envAdminPw) {
+    const hasCustomChangedHash = Boolean(account?.passwordHash && account?.passwordChangedAtMs);
+    if (envAdminPw && !hasCustomChangedHash) {
       if (!verifySecretEquals(password, envAdminPw)) {
         const locked = recordFail(ipKey) || (mailKey ? recordFail(mailKey) : false);
         res.status(locked ? 429 : 401).json({
@@ -683,3 +685,221 @@ export async function handleUmailDelete(req: Request, res: Response): Promise<vo
   writeStore(store);
   res.json({ ok: true });
 }
+
+function isAdminCaller(caller: VerifiedCaller | null): boolean {
+  return Boolean(caller?.email && caller.email.trim().toLowerCase() === ADMIN_UMAIL_ADDRESS);
+}
+
+export async function handleUmailChangePassword(req: Request, res: Response): Promise<void> {
+  const caller = await resolveAuthenticatedCaller(req);
+  if (!caller) {
+    res.status(401).json({ ok: false, code: 'UNAUTHORIZED', message: 'Əvvəlcə hesabınıza daxil olun.' });
+    return;
+  }
+  const body = (req.body || {}) as {
+    currentPassword?: unknown;
+    newPassword?: unknown;
+  };
+  const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+  const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+  if (newPassword.length < 4 || newPassword.length > 64) {
+    res.status(400).json({
+      ok: false,
+      code: 'INVALID_PASSWORD',
+      message: 'Yeni şifrə 4–64 simvol arasında olmalıdır.',
+    });
+    return;
+  }
+
+  const store = readStore();
+  let account = store.accounts[caller.uid] || findAccountByUmail(store, caller.email || '');
+
+  if (!account && isAdminCaller(caller)) {
+    account = ensureCallerUmailAccount(store, caller);
+  }
+  if (!account) {
+    res.status(404).json({ ok: false, code: 'NOT_FOUND', message: 'Umail hesabı tapılmadı.' });
+    return;
+  }
+
+  // Verify current password when a hash or env password is already configured
+  const envAdminPw = account.umail === ADMIN_UMAIL_ADDRESS ? getConfiguredAdminUmailPassword() : '';
+  if (account.passwordHash && account.passwordChangedAtMs) {
+    if (!currentPassword || !verifyPasswordHash(currentPassword, account.passwordSalt, account.passwordHash)) {
+      res.status(403).json({
+        ok: false,
+        code: 'WRONG_PASSWORD',
+        message: 'Cari şifrə düzgün deyil.',
+      });
+      return;
+    }
+  } else if (envAdminPw) {
+    if (!currentPassword || !verifySecretEquals(currentPassword, envAdminPw)) {
+      res.status(403).json({
+        ok: false,
+        code: 'WRONG_PASSWORD',
+        message: 'Cari şifrə düzgün deyil.',
+      });
+      return;
+    }
+  } else if (account.passwordHash) {
+    if (!currentPassword || !verifyPasswordHash(currentPassword, account.passwordSalt, account.passwordHash)) {
+      res.status(403).json({
+        ok: false,
+        code: 'WRONG_PASSWORD',
+        message: 'Cari şifrə düzgün deyil.',
+      });
+      return;
+    }
+  }
+
+  const now = Date.now();
+  const nextSalt = crypto.randomBytes(16).toString('hex');
+  account.passwordSalt = nextSalt;
+  account.passwordHash = hashPassword(newPassword, nextSalt);
+  account.passwordChangedAtMs = now;
+  account.updatedAtMs = now;
+  writeStore(store);
+
+  res.json({
+    ok: true,
+    updatedAtMs: now,
+    message: 'Şifrə uğurla yeniləndi.',
+  });
+}
+
+export async function handleAdminOverview(req: Request, res: Response): Promise<void> {
+  const caller = await resolveAuthenticatedCaller(req);
+  if (!isAdminCaller(caller)) {
+    res.status(403).json({ ok: false, code: 'FORBIDDEN', message: 'Bu bölmə yalnız admin üçündür.' });
+    return;
+  }
+  const store = readStore();
+  const accounts = Object.values(store.accounts)
+    .sort((a, b) => b.createdAtMs - a.createdAtMs)
+    .map((a) => ({
+      uid: a.uid,
+      umail: a.umail,
+      displayName: a.displayName,
+      handle: a.handle,
+      source: a.source,
+      isAdmin: a.umail === ADMIN_UMAIL_ADDRESS,
+      createdAtMs: a.createdAtMs,
+    }));
+
+  res.json({
+    ok: true,
+    adminUmail: ADMIN_UMAIL_ADDRESS,
+    accountsCount: accounts.length,
+    messagesCount: store.messages.length,
+    accounts,
+  });
+}
+
+export async function handleAdminDeleteAccount(req: Request, res: Response): Promise<void> {
+  const caller = await resolveAuthenticatedCaller(req);
+  if (!isAdminCaller(caller)) {
+    res.status(403).json({ ok: false, code: 'FORBIDDEN', message: 'Bu əməliyyat yalnız admin üçündür.' });
+    return;
+  }
+  const uid = typeof req.params.uid === 'string' ? req.params.uid.trim() : '';
+  if (!uid) {
+    res.status(400).json({ ok: false, code: 'INVALID_UID', message: 'Hesab ID düzgün deyil.' });
+    return;
+  }
+  const store = readStore();
+  const target = store.accounts[uid];
+  if (!target) {
+    res.status(404).json({ ok: false, code: 'NOT_FOUND', message: 'Hesab tapılmadı.' });
+    return;
+  }
+  if (target.umail === ADMIN_UMAIL_ADDRESS) {
+    res.status(400).json({ ok: false, code: 'CANNOT_DELETE_ADMIN', message: 'Baş admin hesabı silinə bilməz.' });
+    return;
+  }
+  delete store.accounts[uid];
+  store.messages = store.messages.filter((m) => m.fromUid !== uid && m.toUid !== uid);
+  writeStore(store);
+  res.json({ ok: true, deletedUid: uid, deletedUmail: target.umail });
+}
+
+export async function handleAdminSendWarning(req: Request, res: Response): Promise<void> {
+  const caller = await resolveAuthenticatedCaller(req);
+  if (!isAdminCaller(caller)) {
+    res.status(403).json({ ok: false, code: 'FORBIDDEN', message: 'Bu əməliyyat yalnız admin üçündür.' });
+    return;
+  }
+  const body = (req.body || {}) as {
+    toUmail?: unknown;
+    broadcast?: unknown;
+    subject?: unknown;
+    message?: unknown;
+  };
+  const text = typeof body.message === 'string' ? body.message.trim().slice(0, 2000) : '';
+  const subject =
+    typeof body.subject === 'string' && body.subject.trim()
+      ? body.subject.trim().slice(0, 120)
+      : 'Rəsmi Admin Xəbərdarlığı';
+  const broadcast = body.broadcast === true;
+
+  if (!text) {
+    res.status(400).json({ ok: false, code: 'EMPTY_WARNING', message: 'Xəbərdarlıq mətnini yazın.' });
+    return;
+  }
+
+  const store = readStore();
+  const now = Date.now();
+  let deliveredCount = 0;
+
+  if (broadcast) {
+    for (const acc of Object.values(store.accounts)) {
+      if (acc.umail === ADMIN_UMAIL_ADDRESS) continue;
+      store.messages.unshift({
+        id: `um_${crypto.randomBytes(10).toString('hex')}`,
+        fromUid: 'admin',
+        fromUmail: `sistem@${UMAIL_DOMAIN}`,
+        fromName: 'Admin · ismutfagat',
+        toUid: acc.uid,
+        toUmail: acc.umail,
+        subject,
+        body: text,
+        createdAtMs: now,
+        readByRecipient: false,
+        deletedBySender: false,
+        deletedByRecipient: false,
+      });
+      deliveredCount += 1;
+    }
+  } else {
+    const rawTo = typeof body.toUmail === 'string' ? body.toUmail : '';
+    const toUmail = normalizeUmailAddress(rawTo);
+    if (!toUmail) {
+      res.status(400).json({ ok: false, code: 'INVALID_RECIPIENT', message: 'Alıcı Umail ünvanı düzgün deyil.' });
+      return;
+    }
+    const target = findAccountByUmail(store, toUmail);
+    store.messages.unshift({
+      id: `um_${crypto.randomBytes(10).toString('hex')}`,
+      fromUid: 'admin',
+      fromUmail: `sistem@${UMAIL_DOMAIN}`,
+      fromName: 'Admin · ismutfagat',
+      toUid: target ? target.uid : '',
+      toUmail,
+      subject,
+      body: text,
+      createdAtMs: now,
+      readByRecipient: false,
+      deletedBySender: false,
+      deletedByRecipient: false,
+    });
+    deliveredCount = target ? 1 : 0;
+  }
+
+  if (store.messages.length > 2000) {
+    store.messages = store.messages.slice(0, 2000);
+  }
+  writeStore(store);
+  res.status(201).json({ ok: true, deliveredCount });
+}
+

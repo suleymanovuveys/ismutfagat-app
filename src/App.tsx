@@ -130,6 +130,16 @@ import {
   saveChannelOverride,
 } from './lib/localChannelOverrides';
 import {
+  type AdminControlState,
+  type AdminWarningRecord,
+  addAdminWarningRecord,
+  deleteAdminWarningForUser,
+  loadAdminControlState,
+  markAccountDeletedByAdmin,
+  markAdminWarningRead,
+  markVideoDeletedByAdmin,
+} from './lib/adminControlStore';
+import {
   type ProCurrency,
   type ScheduledAiMessage,
   type UveysProState,
@@ -359,9 +369,24 @@ function QaimZekiApp() {
     saveScheduledMessages(scheduledMessages);
   }, [scheduledMessages]);
 
-  const bannedUidSet = useMemo(
-    () => new Set(bannedAccounts.map((b) => b.uid)),
-    [bannedAccounts]
+  const [adminControl, setAdminControl] = useState<AdminControlState>(() =>
+    loadAdminControlState()
+  );
+
+  const bannedUidSet = useMemo(() => {
+    const next = new Set(bannedAccounts.map((b) => b.uid));
+    for (const uid of adminControl.deletedAccountUids) next.add(uid);
+    return next;
+  }, [bannedAccounts, adminControl.deletedAccountUids]);
+
+  const adminDeletedVideoSet = useMemo(
+    () => new Set(adminControl.deletedVideoIds),
+    [adminControl.deletedVideoIds]
+  );
+
+  const adminDeletedChannelSet = useMemo(
+    () => new Set(adminControl.deletedChannelIds),
+    [adminControl.deletedChannelIds]
   );
 
   // Real Firestore user blocking, server RBAC role & report modal state
@@ -865,7 +890,7 @@ function QaimZekiApp() {
     const byId = new Map<string, ChannelItem>();
     const coveredOwners = new Set<string>();
     for (const c of dbChannels) {
-      if (bannedUidSet.has(c.ownerId)) continue;
+      if (bannedUidSet.has(c.ownerId) || adminDeletedChannelSet.has(c.id)) continue;
       coveredOwners.add(c.ownerId);
       const ov = channelOverrides[c.ownerId];
       const delta = localSubsOverlay[c.id] || 0;
@@ -892,6 +917,7 @@ function QaimZekiApp() {
     for (const ov of Object.values(channelOverrides)) {
       if (coveredOwners.has(ov.uid) || bannedUidSet.has(ov.uid)) continue;
       const synthId = `ch_${ov.uid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 16)}`;
+      if (adminDeletedChannelSet.has(synthId)) continue;
       const delta = localSubsOverlay[synthId] || 0;
       byId.set(synthId, {
         id: synthId,
@@ -911,12 +937,12 @@ function QaimZekiApp() {
     return Array.from(byId.values()).sort(
       (a, b) => toMillis(b.createdAt) - toMillis(a.createdAt)
     );
-  }, [dbChannels, bannedUidSet, localSubsOverlay, channelOverrides]);
+  }, [dbChannels, bannedUidSet, adminDeletedChannelSet, localSubsOverlay, channelOverrides]);
 
   const allVideos = useMemo(() => {
     const byId = new Map<string, VideoItem>();
     for (const v of dbVideos) {
-      if (isLegacyClearedVideo(v)) continue;
+      if (isLegacyClearedVideo(v) || adminDeletedVideoSet.has(v.id)) continue;
       if (bannedUidSet.has(v.authorId) || blockedUserIds.has(v.authorId)) continue;
       const likeDelta = localLikesOverlay[v.id] || 0;
       byId.set(
@@ -929,7 +955,35 @@ function QaimZekiApp() {
     return Array.from(byId.values()).sort(
       (a, b) => toMillis(b.createdAt) - toMillis(a.createdAt)
     );
-  }, [dbVideos, bannedUidSet, blockedUserIds, localLikesOverlay]);
+  }, [dbVideos, bannedUidSet, blockedUserIds, localLikesOverlay, adminDeletedVideoSet]);
+
+  const mergedNotifications = useMemo(() => {
+    const viewerUid = currentProfile?.uid || '';
+    const extra: NotificationItem[] = viewerUid
+      ? adminControl.warnings
+          .filter(
+            (w) =>
+              (w.recipientId === '*' || w.recipientId === viewerUid) &&
+              !w.deletedByUids.includes(viewerUid)
+          )
+          .map((w) => ({
+            id: w.id,
+            recipientId: viewerUid,
+            actorId: 'admin',
+            actorName: w.actorName || 'Admin',
+            actorAvatarUrl: '',
+            type: 'warning',
+            summary: w.message,
+            targetRoute: 'home',
+            targetId: w.targetId,
+            read: w.readByUids.includes(viewerUid),
+            createdAt: w.createdAtMs,
+          }))
+      : [];
+    return [...extra, ...notifications].sort(
+      (a, b) => toMillis(b.createdAt) - toMillis(a.createdAt)
+    );
+  }, [notifications, adminControl.warnings, currentProfile?.uid]);
 
   const allStories = useMemo(() => {
     const byId = new Map<string, StoryItem>();
@@ -3434,22 +3488,46 @@ function QaimZekiApp() {
           <NotificationsView
             lang={lang}
             isSignedIn={Boolean(currentProfile)}
-            notifications={notifications}
+            notifications={mergedNotifications}
             onSignIn={openAuth}
             onMarkRead={(item) => {
+              if (item.id.startsWith('aw_') && currentProfile) {
+                setAdminControl(markAdminWarningRead(item.id, currentProfile.uid));
+                return;
+              }
               updateDoc(doc(db, 'notifications', item.id), { read: true }).catch(() => {});
             }}
             onMarkAllRead={async () => {
-              const unread = notifications.filter((n) => !n.read);
+              const unread = mergedNotifications.filter((n) => !n.read);
               if (unread.length === 0) return;
-              const batch = writeBatch(db);
-              unread.forEach((n) => batch.update(doc(db, 'notifications', n.id), { read: true }));
-              await batch.commit().catch(() => {});
+              const localUnread = unread.filter((n) => n.id.startsWith('aw_'));
+              if (localUnread.length > 0 && currentProfile) {
+                let nextState = adminControl;
+                localUnread.forEach((n) => {
+                  nextState = markAdminWarningRead(n.id, currentProfile.uid);
+                });
+                setAdminControl(nextState);
+              }
+              const remoteUnread = unread.filter((n) => !n.id.startsWith('aw_'));
+              if (remoteUnread.length > 0) {
+                const batch = writeBatch(db);
+                remoteUnread.forEach((n) => batch.update(doc(db, 'notifications', n.id), { read: true }));
+                await batch.commit().catch(() => {});
+              }
             }}
             onDelete={(item) => {
+              if (item.id.startsWith('aw_') && currentProfile) {
+                setAdminControl(deleteAdminWarningForUser(item.id, currentProfile.uid));
+                return;
+              }
               deleteDoc(doc(db, 'notifications', item.id)).catch(() => {});
             }}
             onNavigate={(item) => {
+              if (item.id.startsWith('aw_') && currentProfile) {
+                setAdminControl(markAdminWarningRead(item.id, currentProfile.uid));
+                setActiveView(item.targetRoute || 'home');
+                return;
+              }
               updateDoc(doc(db, 'notifications', item.id), { read: true }).catch(() => {});
               setActiveView(item.targetRoute || 'home');
             }}
@@ -3492,6 +3570,74 @@ function QaimZekiApp() {
                 ...allStories.map((st) => st.mediaUrl),
                 ...allChannels.flatMap((c) => [c.avatarUrl, c.bannerUrl]),
               ].filter((u): u is string => Boolean(u && /^https?:/i.test(u))),
+            }}
+            adminData={{
+              videos: allVideos,
+              profiles: allProfiles,
+              channels: allChannels,
+              warnings: adminControl.warnings,
+              onDeleteVideo: async (video, reason) => {
+                setAdminControl(markVideoDeletedByAdmin(video.id));
+                setDbVideos((prev) => prev.filter((v) => v.id !== video.id));
+                if (playingVideoId === video.id) {
+                  setPlayingVideoId(null);
+                  setOfflinePlayingVideo(null);
+                }
+                if (currentProfile && auth.currentUser?.emailVerified) {
+                  await adminDeleteAnyVideo({
+                    videoId: video.id,
+                    title: video.title,
+                    actorId: currentProfile.uid,
+                    actorEmail: auth.currentUser.email,
+                    reason,
+                  }).catch(() => {});
+                }
+                addModLog('CONTENT_DELETED', video.title, reason, 'warning');
+              },
+              onDeleteAccount: async (target) => {
+                setAdminControl(markAccountDeletedByAdmin(target.uid, target.channelId));
+                setDbVideos((prev) => prev.filter((v) => v.authorId !== target.uid));
+                setSelectedChannelId((prev) => (prev === target.channelId ? null : prev));
+                if (currentProfile && auth.currentUser?.emailVerified && target.channelId) {
+                  await adminDeleteChannel({
+                    channelId: target.channelId,
+                    channelName: target.displayName,
+                    actorId: currentProfile.uid,
+                    actorEmail: auth.currentUser.email,
+                    reason: target.reason,
+                  }).catch(() => {});
+                }
+                addModLog('ACCOUNT_DELETED', target.displayName, target.reason, 'severe');
+              },
+              onSendWarning: async (params) => {
+                setAdminControl(
+                  addAdminWarningRecord({
+                    recipientId: params.recipientId,
+                    recipientLabel: params.recipientLabel,
+                    targetType: params.targetType,
+                    targetId: params.targetId,
+                    message: params.message,
+                    actorName: currentProfile?.displayName || 'Admin',
+                  })
+                );
+                if (
+                  currentProfile &&
+                  auth.currentUser?.emailVerified &&
+                  params.recipientId !== '*'
+                ) {
+                  await sendAdminWarning({
+                    actorId: currentProfile.uid,
+                    actorName: currentProfile.displayName || 'Admin',
+                    actorAvatarUrl: currentProfile.avatarUrl || '',
+                    actorEmail: auth.currentUser.email,
+                    recipientId: params.recipientId,
+                    targetType: params.targetType === 'video' ? 'video' : params.targetType === 'short' ? 'short' : 'channel',
+                    targetId: params.targetId,
+                    targetLabel: params.recipientLabel,
+                    reason: params.message,
+                  }).catch(() => {});
+                }
+              },
             }}
             onChangeLang={(next) => {
               setLang(next);
@@ -3878,41 +4024,60 @@ function QaimZekiApp() {
             if (!target.recipientId) {
               throw new Error('İstifadəçi hesabı tapılmadı.');
             }
-            await sendAdminWarning({
-              actorId: currentProfile.uid,
-              actorName: currentProfile.displayName || 'Admin',
-              actorAvatarUrl: currentProfile.avatarUrl || '',
-              actorEmail: auth.currentUser?.email,
-              recipientId: target.recipientId,
-              targetType: target.targetType,
-              targetId: target.targetId,
-              targetLabel: target.targetLabel,
-              reason,
-            });
+            setAdminControl(
+              addAdminWarningRecord({
+                recipientId: target.recipientId,
+                recipientLabel: target.targetLabel,
+                targetType: target.targetType,
+                targetId: target.targetId,
+                message: reason,
+                actorName: currentProfile.displayName || 'Admin',
+              })
+            );
+            if (auth.currentUser?.emailVerified) {
+              await sendAdminWarning({
+                actorId: currentProfile.uid,
+                actorName: currentProfile.displayName || 'Admin',
+                actorAvatarUrl: currentProfile.avatarUrl || '',
+                actorEmail: auth.currentUser.email,
+                recipientId: target.recipientId,
+                targetType: target.targetType,
+                targetId: target.targetId,
+                targetLabel: target.targetLabel,
+                reason,
+              }).catch(() => {});
+            }
             showToast('Xəbərdarlıq istifadəçiyə göndərildi.');
             return;
           }
           if (target.targetType === 'channel') {
-            await adminDeleteChannel({
-              channelId: target.targetId,
-              channelName: target.targetLabel,
-              actorId: currentProfile.uid,
-              actorEmail: auth.currentUser?.email,
-              reason,
-            });
+            setAdminControl(markAccountDeletedByAdmin(target.recipientId || '', target.targetId));
+            if (auth.currentUser?.emailVerified) {
+              await adminDeleteChannel({
+                channelId: target.targetId,
+                channelName: target.targetLabel,
+                actorId: currentProfile.uid,
+                actorEmail: auth.currentUser.email,
+                reason,
+              }).catch(() => {});
+            }
             setSelectedChannelId((prev) => (prev === target.targetId ? null : prev));
             showToast('Kanal admin tərəfindən silindi.');
             if (activeView === 'channels' || activeView === 'profile') {
               setActiveView('home');
             }
           } else {
-            await adminDeleteAnyVideo({
-              videoId: target.targetId,
-              title: target.targetLabel,
-              actorId: currentProfile.uid,
-              actorEmail: auth.currentUser?.email,
-              reason,
-            });
+            setAdminControl(markVideoDeletedByAdmin(target.targetId));
+            setDbVideos((prev) => prev.filter((v) => v.id !== target.targetId));
+            if (auth.currentUser?.emailVerified) {
+              await adminDeleteAnyVideo({
+                videoId: target.targetId,
+                title: target.targetLabel,
+                actorId: currentProfile.uid,
+                actorEmail: auth.currentUser.email,
+                reason,
+              }).catch(() => {});
+            }
             if (playingVideoId === target.targetId) {
               setPlayingVideoId(null);
               setOfflinePlayingVideo(null);

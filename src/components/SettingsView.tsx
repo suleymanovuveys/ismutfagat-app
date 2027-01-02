@@ -15,6 +15,7 @@ import {
   Moon,
   Play,
   Search,
+  Shield,
   ShieldCheck,
   Smartphone,
   Trash2,
@@ -22,8 +23,10 @@ import {
   X,
 } from 'lucide-react';
 import { type AppLang, LANGUAGE_OPTIONS, t } from '../lib/i18n';
-import type { PublicProfile, VideoItem } from '../types';
+import type { ChannelItem, PublicProfile, VideoItem } from '../types';
+import type { AdminWarningRecord } from '../lib/adminControlStore';
 import { AccountAboutPage } from './AccountAboutPage';
+import { AdminControlPanel } from './AdminControlPanel';
 import { Avatar } from './Avatar';
 import { OfflineVideosView } from './OfflineVideosView';
 import { SecurityReportPanel } from './SecurityReportPanel';
@@ -56,7 +59,8 @@ export type SettingsPage =
   | 'privacy'
   | 'offline'
   | 'map'
-  | 'security';
+  | 'security'
+  | 'admin';
 
 interface SettingsViewProps {
   lang: AppLang;
@@ -67,6 +71,27 @@ interface SettingsViewProps {
   fallbackEmail?: string | null;
   initialPage?: SettingsPage;
   securityAuditContext?: SecurityAuditContext;
+  adminData?: {
+    videos: VideoItem[];
+    profiles: PublicProfile[];
+    channels: ChannelItem[];
+    warnings: AdminWarningRecord[];
+    onDeleteVideo: (video: VideoItem, reason: string) => Promise<void>;
+    onDeleteAccount: (target: {
+      uid: string;
+      channelId?: string;
+      displayName: string;
+      reason: string;
+    }) => Promise<void>;
+    onSendWarning: (params: {
+      recipientId: string;
+      recipientLabel: string;
+      recipientUmail?: string;
+      targetType: AdminWarningRecord['targetType'];
+      targetId: string;
+      message: string;
+    }) => Promise<void>;
+  };
   onChangeLang: (lang: AppLang) => void;
   onToggleTheme: () => void;
   onOpenProfile: () => void;
@@ -125,6 +150,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   fallbackEmail,
   initialPage = 'main',
   securityAuditContext,
+  adminData,
   onChangeLang,
   onToggleTheme,
   onOpenProfile,
@@ -390,6 +416,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         onBack={() => setPage('main')}
         onPlayOfflineVideo={(vid) => onPlayOfflineVideo?.(vid)}
         onNotify={onNotify}
+      />
+    );
+  }
+
+  // Admin Control Panel sub-page
+  if (page === 'admin' && isAdmin && adminData) {
+    return (
+      <AdminControlPanel
+        adminEmail={auth.currentUser?.email || fallbackEmail || securityAuditContext?.currentUserEmail || ''}
+        videos={adminData.videos}
+        profiles={adminData.profiles}
+        channels={adminData.channels}
+        warnings={adminData.warnings}
+        onDeleteVideo={adminData.onDeleteVideo}
+        onDeleteAccount={adminData.onDeleteAccount}
+        onSendWarning={adminData.onSendWarning}
+        onOpenSecurityCenter={() => setPage('security')}
+        onNotify={onNotify}
+        onBack={() => setPage('main')}
       />
     );
   }
@@ -920,15 +965,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* Group 3 */}
       <div className="rounded-2xl bg-[#131823] border border-white/[0.07] divide-y divide-white/[0.06]">
         {isAdmin && (
-          <button
-            onClick={() => setPage('security')}
-            className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-white/[0.03]"
-          >
-            <span className="flex items-center gap-3 text-sm font-medium text-white">
-              <ShieldCheck className="w-4 h-4 text-emerald-400" /> {s.securityCenter}
-            </span>
-            <ChevronRight className="w-4 h-4 text-[#6f7b91]" />
-          </button>
+          <>
+            <button
+              onClick={() => setPage('admin')}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-amber-500/[0.06]"
+            >
+              <span className="flex items-center gap-3 text-sm font-semibold text-amber-300">
+                <Shield className="w-4 h-4 text-amber-400" /> Admin Paneli
+              </span>
+              <ChevronRight className="w-4 h-4 text-amber-400/80" />
+            </button>
+            <button
+              onClick={() => setPage('security')}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-white/[0.03]"
+            >
+              <span className="flex items-center gap-3 text-sm font-medium text-white">
+                <ShieldCheck className="w-4 h-4 text-emerald-400" /> {s.securityCenter}
+              </span>
+              <ChevronRight className="w-4 h-4 text-[#6f7b91]" />
+            </button>
+          </>
         )}
         <button
           onClick={() => setInfoModal('help')}
